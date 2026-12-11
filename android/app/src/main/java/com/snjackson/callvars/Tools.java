@@ -329,7 +329,8 @@ final class Tools {
             lon = l.getLongitude();
             place = "the user's location";
         }
-        boolean metric = !Locale.getDefault().getCountry().equals("US");
+        // 4.4.4: Fahrenheit / mph only where that's the everyday unit (US and its territories, Liberia); Celsius elsewhere.
+        boolean metric = !java.util.Arrays.asList("US", "PR", "GU", "VI", "AS", "MP", "LR").contains(Locale.getDefault().getCountry());
         String url = "https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon
                 + "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m"
                 + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"

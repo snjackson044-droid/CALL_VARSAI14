@@ -127,7 +127,10 @@ final class MicDoctor {
                 Live live = new Live(realRate, realCh);
                 int sid = rec.getAudioSessionId();
                 if (source == MediaRecorder.AudioSource.VOICE_COMMUNICATION) VoiceLock.effects(sid, live.effects, true, true, true);
-                else if (callActive && source == MediaRecorder.AudioSource.MIC) VoiceLock.effects(sid, live.effects, false, true, false);
+                // 4.4.4: during a call, the echo canceler goes on whichever source opened (4.4.2 did it for Main mic only), so on
+                // the loudspeaker less of her voice comes back as "him" on any fallback source. Noise suppression and gain
+                // stay on Voice call only: Samsung's versions mangle speech on the raw sources (see above).
+                else if (callActive) VoiceLock.effects(sid, live.effects, false, true, false);
                 rec.startRecording();
                 if (rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
                     releaseEffects(live);
@@ -326,7 +329,8 @@ final class MicDoctor {
                 .append(" · interrupting ").append(ResponseSpeed.bargeIn ? "on" : "off").append('\n');
         b.append("Key backup: ").append(KeyVault.statusLine(c)).append('\n');
         b.append("Speech-to-text: ").append(Provider.gemini(p) ? "Gemini " + p.getString("gemini_stt_model", Provider.GEMINI_STT_DEFAULT)
-                + " (audio/wav, English, verbatim)" : AiClient.sttLabel(p.getString("url", "https://api.openai.com/v1/chat/completions")))
+                + " (audio/wav, phone language " + java.util.Locale.getDefault().toLanguageTag() + " expected, verbatim)"   // 4.4.4
+                : AiClient.sttLabel(p.getString("url", "https://api.openai.com/v1/chat/completions")))
                 .append('\n');
         b.append(SttAudio.summary());
         String le = lastSttError;

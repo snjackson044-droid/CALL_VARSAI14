@@ -178,11 +178,24 @@ final class Investigate {
                 String d10 = digits.replaceAll("^\\+?1(?=\\d{10}$)", "");
                 String pretty = d10.length() == 10 ? d10.substring(0, 3) + "-" + d10.substring(3, 6) + "-" + d10.substring(6) : subject;
                 String paren = d10.length() == 10 ? "(" + d10.substring(0, 3) + ") " + d10.substring(3, 6) + "-" + d10.substring(6) : subject;
-                queries.addAll(Arrays.asList("\"" + pretty + "\"", "\"" + paren + "\"", "\"" + pretty + "\" scam OR spam OR robocall",
-                        "\"" + d10 + "\" who called"));
-                lookups.add(new String[]{"FTC: report unwanted calls", "https://reportfraud.ftc.gov/"});
-                lookups.add(new String[]{"FTC Do Not Call: report", "https://www.donotcall.gov/report.html"});
-                lookups.add(new String[]{"BBB Scam Tracker", "https://www.bbb.org/scamtracker/lookupscam"});
+                // 4.4.4: numbers outside North America (+234..., +254..., 0803...) aren't squeezed into US 3-3-4 formats; they
+                // are searched as written and in international form, and the US-only report pages are shown only for +1 numbers.
+                boolean nanp = d10.length() == 10 && (digits.startsWith("+1") || digits.startsWith("1") || !digits.startsWith("+"))
+                        && !digits.startsWith("0");
+                if (nanp) {
+                    queries.addAll(Arrays.asList("\"" + pretty + "\"", "\"" + paren + "\"", "\"" + pretty + "\" scam OR spam OR robocall",
+                            "\"" + d10 + "\" who called"));
+                    lookups.add(new String[]{"FTC: report unwanted calls", "https://reportfraud.ftc.gov/"});
+                    lookups.add(new String[]{"FTC Do Not Call: report", "https://www.donotcall.gov/report.html"});
+                    lookups.add(new String[]{"BBB Scam Tracker", "https://www.bbb.org/scamtracker/lookupscam"});
+                } else {
+                    String plain = digits.replace("+", "");
+                    queries.addAll(Arrays.asList("\"" + subject.trim() + "\"", "\"" + plain + "\"", "\"" + subject.trim() + "\" scam OR spam OR fraud",
+                            "\"" + plain + "\" who called"));
+                    if (digits.startsWith("+")) queries.add("\"" + digits + "\"");
+                    lookups.add(new String[]{"Your country's telecom regulator or police cybercrime unit: how to report a scam number",
+                            "https://duckduckgo.com/?q=" + WebTools.enc("report scam phone number " + plain)});
+                }
                 break;
             }
             case "email": {

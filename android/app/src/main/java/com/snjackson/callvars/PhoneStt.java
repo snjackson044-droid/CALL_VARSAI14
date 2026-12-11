@@ -44,15 +44,26 @@ final class PhoneStt {
      */
     static String transcribePcm(Context c, short[] pcm, long timeoutMs) {
         if (!canTakeRecordedAudio(c) || pcm == null || pcm.length == 0) return null;
+        // 4.4.4: timeoutMs is the budget for the whole call, not per try. Before, an on-device try that timed out was
+        // followed by a full-length online try, so a call turn could hang for twice the timeout before she answered.
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        String lang = java.util.Locale.getDefault().toLanguageTag();
         String r = null;
-        if (onDeviceAvailable(c)) r = run(c, pcm, timeoutMs, true);
-        if (r == null) r = run(c, pcm, timeoutMs, false);
+        if (onDeviceAvailable(c)) r = run(c, pcm, timeoutMs, true, lang);
+        long left = deadline - System.currentTimeMillis();
+        if (r == null && left >= 1500) r = run(c, pcm, left, false, lang);
+        left = deadline - System.currentTimeMillis();
+        // 4.4.4: the recognizer can't do the phone's language (it answers at once): one try with its own default.
+        if (r == null && left >= 1500 && languageRefused) { languageRefused = false; r = run(c, pcm, left, false, null); }
         MicDoctor.log("Phone recognizer on recorded audio: " + (r == null ? "couldn't take it" : r.isEmpty() ? "no words" : "got " + r.split("\\s+").length + " words"));
         return r;
     }
 
+    /** 4.4.4: the last try ended with ERROR_LANGUAGE_NOT_SUPPORTED / ERROR_LANGUAGE_UNAVAILABLE. */
+    private static volatile boolean languageRefused;
+
     @android.annotation.TargetApi(33)   // only reached through canTakeRecordedAudio() (Android 13+)
-    private static String run(Context c, short[] pcm, long timeoutMs, boolean onDevice) {
+    private static String run(Context c, short[] pcm, long timeoutMs, boolean onDevice, String language) {
         Handler main = new Handler(Looper.getMainLooper());
         CountDownLatch done = new CountDownLatch(1);
         String[] out = {null};
@@ -74,6 +85,7 @@ final class PhoneStt {
                     @Override public void onPartialResults(Bundle b) {}
                     @Override public void onEvent(int t, Bundle b) {}
                     @Override public void onError(int error) {
+                        if (error == 12 || error == 13) languageRefused = true;   // 4.4.4: language not supported / unavailable
                         out[0] = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ? "" : null;
                         done.countDown();
                     }
@@ -90,6 +102,7 @@ final class PhoneStt {
                         .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
                         .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, MicDoctor.RATE);
                 if (onDevice) i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+                if (language != null) i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);   // 4.4.4: the phone's language (en-NG, sw-KE...)
                 r.startListening(i);
             } catch (Throwable t) {
                 out[0] = null;

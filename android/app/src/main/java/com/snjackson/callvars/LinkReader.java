@@ -136,11 +136,14 @@ final class LinkReader {
         if (end < 0) return "";
         try {
             JSONArray tracks = new JSONArray(html.substring(start, end + 1));
-            String base = "";
+            // 4.4.4: the phone's language first, then English, then the first track (was English or the first).
+            String base = "", mine = java.util.Locale.getDefault().getLanguage();
+            int rank = 9;
             for (int t = 0; t < tracks.length(); t++) {
                 JSONObject tr = tracks.getJSONObject(t);
                 String lang = tr.optString("languageCode", "");
-                if (base.isEmpty() || lang.startsWith("en")) { base = tr.optString("baseUrl", ""); if (lang.startsWith("en")) break; }
+                int r = !mine.isEmpty() && lang.startsWith(mine) ? 0 : lang.startsWith("en") ? 1 : 2;
+                if (base.isEmpty() || r < rank) { base = tr.optString("baseUrl", ""); rank = r; if (r == 0) break; }
             }
             if (base.isEmpty()) return "";
             String xml = WebTools.get(base, null, 2_000_000).text;

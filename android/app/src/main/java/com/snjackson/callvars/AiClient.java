@@ -52,6 +52,31 @@ final class AiClient {
         return new JSONObject().put("type", "image_url").put("image_url", u);
     }
 
+    /**
+     * 4.4.4: added to every spoken turn. The words reach her through speech recognition on a phone (often on the loudspeaker),
+     * so they can be slightly wrong; she was taking them literally and saying she didn't understand plain English.
+     */
+    static final String SPOKEN_NOTE = " The user's words came through speech recognition on a phone, so they may contain "
+            + "misheard, missing or oddly spelled words, and the user may have any accent (for example Nigerian, Ghanaian, Kenyan, "
+            + "South African, Indian, Caribbean or British English). Work out the most likely meaning from the words and the "
+            + "conversation, and answer that. If it ends with a [speech recognition unsure] tag, it may be badly garbled: if it "
+            + "still makes sense, answer it; if it really doesn't, ask a short, natural question like \"Sorry, did you mean ...?\" "
+            + "or \"Say that again?\". Never tell the user you can't understand them or their English, and never refuse something "
+            + "your tools can do because a word looked odd.";
+
+    /**
+     * 4.4.4: the app is used worldwide. Her replies follow the language the user speaks, and units, money and dates follow
+     * the phone's region unless the user says otherwise.
+     */
+    static String localeNote() {
+        java.util.Locale l = java.util.Locale.getDefault();
+        String lang = l.getDisplayLanguage(java.util.Locale.ENGLISH), country = l.getDisplayCountry(java.util.Locale.ENGLISH);
+        return " Always reply in the language the user is speaking or writing to you (their phone is set to " + lang
+                + (country.isEmpty() ? "" : ", region " + country) + "); if they switch or mix languages, follow them. Use the "
+                + "units, currency and date format usual in their region unless they ask otherwise, and never assume they're in "
+                + "the United States.";
+    }
+
     synchronized void setSystemPrompt(String prompt) {
         systemPrompt = prompt;
     }
@@ -173,15 +198,19 @@ final class AiClient {
         try {
             for (int round = 0; round < 16; round++) {
                 JSONArray messages = new JSONArray();
+                // 4.4.4: the user's own time zone by name and UTC offset ("WAT" alone is ambiguous abroad).
+                java.util.TimeZone tz = java.util.TimeZone.getDefault();
                 String now = new java.text.SimpleDateFormat("EEEE, MMMM d, yyyy, h:mm a z", java.util.Locale.US)
-                        .format(new java.util.Date());
+                        .format(new java.util.Date()) + " (" + tz.getID() + ", UTC"
+                        + new java.text.SimpleDateFormat("XXX", java.util.Locale.US).format(new java.util.Date()) + ")";
                 messages.put(msg("system", systemPrompt + " Right now it is " + now + "."
+                        + localeNote()
                         + (tools != null ? tools.agencyNote() : "")
                         + (brain != null ? brain.promptSection() : "")
                         + ResponseSpeed.promptNote()
                         + (typedTurn ? " This message was TYPED in the chat screen: you may include helpful links as [words](https://link); "
                                 + "the voice skips them." : " This message was SPOKEN: don't put URLs in your reply; use share_link "
-                                + "for a link and say you put it in chat.")));
+                                + "for a link and say you put it in chat." + SPOKEN_NOTE)));
                 int from = Math.max(0, history.size() - 40);
                 while (from > 0 && from < history.size() && !"user".equals(history.get(from).optString("role"))) from--;
                 for (int i = from; i < history.size(); i++) messages.put(history.get(i));
@@ -243,7 +272,13 @@ final class AiClient {
                 if (m.startsWith("HTTP 400") || m.startsWith("HTTP 404")) {
                     if (m.toLowerCase(java.util.Locale.ROOT).contains("model")) throw e;
                 }
-                noStreaming = true;   // this service doesn't stream; use normal requests from now on
+                // 4.4.4: a dropped connection or a busy server says nothing about whether the service streams. Before, one
+                // network hiccup turned streaming off for the rest of the session, so every later reply was slower.
+                if (e instanceof java.net.SocketTimeoutException && !transientNet(e)) throw e;   // it stalled mid-reply: don't wait twice
+                if (!transientNet(e) && !m.startsWith("HTTP 5") && !m.startsWith("HTTP 429") && !m.startsWith("HTTP 401")
+                        && !m.startsWith("HTTP 403"))
+                    noStreaming = true;   // this service doesn't stream; use normal requests from now on
+                else if (m.startsWith("HTTP 401") || m.startsWith("HTTP 403") || m.startsWith("HTTP 429")) throw e;
             }
         }
         String response = post(chatUrl, "application/json", body.toString().getBytes(StandardCharsets.UTF_8));
@@ -255,12 +290,26 @@ final class AiClient {
         return message;
     }
 
-    /** Server-sent events (stream: true): passes text deltas on and rebuilds the full message, tool calls included. */
+    /** 4.4.4: one more try when the connection failed before anything came back (slow or patchy mobile data). */
     private JSONObject postStream(JSONObject body, java.util.function.Consumer<String> onText) throws Exception {
+        boolean[] got = {false};
+        java.util.function.Consumer<String> track = t -> { got[0] = true; onText.accept(t); };
+        try {
+            return postStreamOnce(body, track);
+        } catch (Exception e) {
+            if (got[0] || !retryable(e)) throw e;
+            MicDoctor.log("AI request: connection problem, trying once more");
+            Thread.sleep(RETRY_PAUSE_MS);
+            return postStreamOnce(body, track);
+        }
+    }
+
+    /** Server-sent events (stream: true): passes text deltas on and rebuilds the full message, tool calls included. */
+    private JSONObject postStreamOnce(JSONObject body, java.util.function.Consumer<String> onText) throws Exception {
         if (offlineNow()) throw new java.io.IOException(Offline.BLOCKED);
         JSONObject req = new JSONObject(body.toString()).put("stream", true);
         HttpURLConnection c = Net.open(chatUrl);
-        c.setConnectTimeout(15000);
+        c.setConnectTimeout(CONNECT_TIMEOUT_MS);
         c.setReadTimeout(120000);
         c.setRequestMethod("POST");
         c.setDoOutput(true);
@@ -384,25 +433,74 @@ final class AiClient {
 
     /** 4.4.2: a vocabulary hint for the recognizer, so the assistant's made-up name comes out right. */
     static final String STT_HINT = "Call Vars, Call_VarsAI14.";
-    static final String STT_INSTRUCTION = "Transcribe the speech in this audio verbatim, in English. It is one person talking to a "
-            + "voice assistant named Call Vars (also written Call_VarsAI14). Write exactly the words spoken, including short "
-            + "replies like yes, okay or thank you. Return only the words, with no quotes, labels, timestamps, translation or "
-            + "commentary. If there is no speech at all, return an empty response.";
+    /**
+     * 4.4.4: the call-turn instruction for Gemini. 4.4.2 forced English for everyone; now the phone's language is the
+     * expected one, whatever is really spoken is written down as spoken (never translated), and accents are named so
+     * English from Lagos, Nairobi or Johannesburg is written as the English it is.
+     */
+    static String sttInstruction() {
+        String lang = java.util.Locale.getDefault().getDisplayLanguage(java.util.Locale.ENGLISH);
+        if (lang == null || lang.isEmpty()) lang = "English";
+        return "Transcribe the speech in this audio verbatim, in the language actually spoken (most likely " + lang
+                + "; write other languages as spoken, never translate). It is one person talking to a voice assistant named Call "
+                + "Vars (also written Call_VarsAI14), often on a phone's loudspeaker, and they may have any accent (for example "
+                + "Nigerian, Kenyan, South African, Indian or British English). Write exactly the words spoken, including short "
+                + "replies like yes, okay or thank you. Return only the words, with no quotes, labels, timestamps, translation or "
+                + "commentary. If there is no speech at all, return an empty response.";
+    }
     /** 4.4.2: which model wrote down the last call turn ("gpt-4o-mini-transcribe", "whisper-1", "gemini-2.5-flash"). */
     volatile String lastSttModel = "";
+    /**
+     * 4.4.4: how sure the recognizer was about the last call turn, 0..1 (the average token probability that
+     * gpt-4o-mini-transcribe reports), or NaN when the recognizer doesn't say (whisper-1, Gemini, Vosk, other services).
+     */
+    volatile double lastSttConfidence = Double.NaN;
+    /** 4.4.4: this service turned down the logprobs request or the language hint once; stop sending it. */
+    private static volatile boolean noLogprobs, noLanguageHint;
+
+    /**
+     * 4.4.4: the language hint for OpenAI's transcription, from the phone's language: an ISO-639-1 code the models
+     * accept, or null to let them detect it (languages they don't list, such as Igbo or Zulu, are detected, not forced).
+     */
+    static String sttLanguage() {
+        String l = java.util.Locale.getDefault().getLanguage();
+        if (l == null) return null;
+        l = l.toLowerCase(java.util.Locale.ROOT);
+        switch (l) {   // Java's legacy codes and Android's names that differ from Whisper's
+            case "iw": l = "he"; break;
+            case "in": l = "id"; break;
+            case "ji": l = "yi"; break;
+            case "nb": l = "no"; break;
+            case "fil": l = "tl"; break;
+            case "jv": l = "jw"; break;
+            default: break;
+        }
+        return WHISPER_LANGS.contains(l) ? l : null;
+    }
+
+    private static final java.util.Set<String> WHISPER_LANGS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "af", "am", "ar", "as", "az", "ba", "be", "bg", "bn", "bo", "br", "bs", "ca", "cs", "cy", "da", "de", "el", "en",
+            "es", "et", "eu", "fa", "fi", "fo", "fr", "gl", "gu", "ha", "haw", "he", "hi", "hr", "ht", "hu", "hy", "id", "is",
+            "it", "ja", "jw", "ka", "kk", "km", "kn", "ko", "la", "lb", "ln", "lo", "lt", "lv", "mg", "mi", "mk", "ml", "mn",
+            "mr", "ms", "mt", "my", "ne", "nl", "nn", "no", "oc", "pa", "pl", "ps", "pt", "ro", "ru", "sa", "sd", "si", "sk",
+            "sl", "sn", "so", "sq", "sr", "su", "sv", "sw", "ta", "te", "tg", "th", "tk", "tl", "tr", "tt", "uk", "ur", "uz",
+            "vi", "yi", "yo", "zh"));
 
     /** For Copy diagnostics: what an OpenAI-compatible setup uses to write down speech. */
     static String sttLabel(String chatUrl) {
+        String lang = sttLanguage();
+        String l = lang == null ? "language auto-detect" : "language " + lang + " (phone)";   // 4.4.4: was always "en"
         return chatUrl != null && chatUrl.contains("api.openai.com")
-                ? "OpenAI gpt-4o-mini-transcribe (whisper-1 as backup), language en, name hint"
-                : "OpenAI-compatible service, whisper-1, language en, name hint";
+                ? "OpenAI gpt-4o-mini-transcribe (whisper-1 as backup for turns over 1.5 s), " + l + ", name hint"
+                : "OpenAI-compatible service, whisper-1, " + l + ", name hint";
     }
 
     /**
-     * Writes down one spoken turn (16 kHz mono 16-bit WAV) in English. Calls, Mic test and the tracker use this; shared
-     * audio files use {@link #transcribeFile}, which doesn't force English.
+     * Writes down one spoken turn (16 kHz mono 16-bit WAV). Calls, Mic test and the tracker use this; shared audio files
+     * use {@link #transcribeFile}, which always auto-detects. 4.4.4: the phone's language is the hint (was English for all).
      */
     String transcribe(byte[] wav) throws Exception {
+        lastSttConfidence = Double.NaN;
         if (offlineNow()) { lastSttModel = "Vosk"; return offline.transcribe(wav); }
         if (gemini()) return transcribeGeminiSpeech(wav);
         return transcribeOpenAiSpeech(wav);
@@ -421,6 +519,12 @@ final class AiClient {
                 String t = openAiTranscription(wav, "turn.wav", "audio/wav", first, true);
                 lastSttModel = first;
                 if (!t.isEmpty()) return t;
+                // 4.4.4: a short turn with nothing in it is almost always a cough, a bump or her own echo tail; a second
+                // full upload to whisper-1 just added a second or two before she could answer. Longer turns still get it.
+                if (wavMs(wav) < WHISPER_RETRY_MIN_MS) {
+                    MicDoctor.log("Speech-to-text: " + first + " wrote nothing on a short turn; not asking whisper-1");
+                    return t;
+                }
                 MicDoctor.log("Speech-to-text: " + first + " wrote nothing; asking whisper-1 too");
             } catch (Exception e) {
                 if (LiveConversation.keyOrNetworkProblem(e)) throw e;
@@ -429,10 +533,39 @@ final class AiClient {
         }
         String t = openAiTranscription(wav, "turn.wav", "audio/wav", "whisper-1", true);
         lastSttModel = "whisper-1";
+        lastSttConfidence = Double.NaN;
         return t;
     }
 
-    private String openAiTranscription(byte[] data, String filename, String mime, String modelName, boolean english) throws Exception {
+    /** 4.4.4: turns shorter than this don't get the whisper-1 second try. */
+    static final long WHISPER_RETRY_MIN_MS = 1500;
+
+    /** 4.4.4: length of a 16 kHz mono 16-bit WAV built by SttAudio (44-byte header). */
+    static long wavMs(byte[] wav) {
+        return wav == null || wav.length <= 44 ? 0 : (wav.length - 44) * 1000L / (SttAudio.RATE * 2L);
+    }
+
+    /**
+     * One transcription request. callTurn = a live spoken turn: the phone's language as the hint (4.4.4; English before),
+     * the name hint, and on gpt-4o* models the token probabilities so a garbled turn can be noticed. If the service turns
+     * down the language or the logprobs, the same audio goes again without them (auto-detect) and they stay off.
+     */
+    private String openAiTranscription(byte[] data, String filename, String mime, String modelName, boolean callTurn) throws Exception {
+        try {
+            return openAiTranscriptionOnce(data, filename, mime, modelName, callTurn);
+        } catch (Exception e) {
+            String m = String.valueOf(e.getMessage()).toLowerCase(java.util.Locale.ROOT);
+            if (!callTurn || !m.startsWith("http 400")) throw e;
+            boolean changed = false;
+            if (m.contains("language") && !noLanguageHint) { noLanguageHint = true; changed = true; }
+            if ((m.contains("logprob") || m.contains("include")) && !noLogprobs) { noLogprobs = true; changed = true; }
+            if (!changed) throw e;
+            MicDoctor.log("Speech-to-text: the service refused an option; sending again without it");
+            return openAiTranscriptionOnce(data, filename, mime, modelName, callTurn);
+        }
+    }
+
+    private String openAiTranscriptionOnce(byte[] data, String filename, String mime, String modelName, boolean english) throws Exception {
         String url = chatUrl.contains("/chat/completions")
                 ? chatUrl.replace("/chat/completions", "/audio/transcriptions")
                 : chatUrl;
@@ -444,14 +577,38 @@ final class AiClient {
         field.accept("model", modelName);
         field.accept("response_format", "json");
         field.accept("temperature", "0");
-        if (english) { field.accept("language", "en"); field.accept("prompt", STT_HINT); }
+        boolean wantLogprobs = false;
+        if (english) {
+            String lang = noLanguageHint ? null : sttLanguage();   // 4.4.4: the phone's language, or auto-detect
+            if (lang != null) field.accept("language", lang);
+            field.accept("prompt", STT_HINT);
+            wantLogprobs = !noLogprobs && modelName.startsWith("gpt-4o") && chatUrl.contains("api.openai.com");
+            if (wantLogprobs) field.accept("include[]", "logprobs");
+        }
         head.append("--").append(boundary).append("\r\nContent-Disposition: form-data; name=\"file\"; filename=\"").append(filename)
                 .append("\"\r\nContent-Type: ").append(mime).append("\r\n\r\n");
         b.write(head.toString().getBytes(StandardCharsets.UTF_8));
         b.write(data);
         b.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
-        String response = post(url, "multipart/form-data; boundary=" + boundary, b.toByteArray());
-        return new JSONObject(response).optString("text", "").trim();
+        // 4.4.4: a turn's audio is small; 30 s is plenty even on slow mobile data, where 4.4.3's 120 s left her silent for minutes.
+        String response = post(url, "multipart/form-data; boundary=" + boundary, b.toByteArray(), key, STT_READ_TIMEOUT_MS);
+        JSONObject o = new JSONObject(response);
+        if (wantLogprobs) lastSttConfidence = meanProb(o.optJSONArray("logprobs"));
+        return o.optString("text", "").trim();
+    }
+
+    /** 4.4.4: average token probability (0..1) from a transcription's logprobs, NaN when there are none. */
+    static double meanProb(JSONArray lp) {
+        if (lp == null || lp.length() == 0) return Double.NaN;
+        double sum = 0;
+        int n = 0;
+        for (int i = 0; i < lp.length(); i++) {
+            JSONObject t = lp.optJSONObject(i);
+            if (t == null || !t.has("logprob")) continue;
+            sum += t.optDouble("logprob", 0);
+            n++;
+        }
+        return n == 0 ? Double.NaN : Math.exp(sum / n);
     }
 
     /**
@@ -477,7 +634,7 @@ final class AiClient {
         String name = modelName.startsWith("models/") ? modelName.substring(7) : modelName;
         String url = "https://generativelanguage.googleapis.com/v1beta/models/" + java.net.URLEncoder.encode(name, "UTF-8") + ":generateContent";
         JSONArray parts = new JSONArray()
-                .put(new JSONObject().put("text", STT_INSTRUCTION))
+                .put(new JSONObject().put("text", sttInstruction()))
                 .put(new JSONObject().put("inline_data", new JSONObject().put("mime_type", mime)
                         .put("data", android.util.Base64.encodeToString(audio, android.util.Base64.NO_WRAP))));
         JSONObject gen = new JSONObject().put("temperature", 0);
@@ -486,8 +643,8 @@ final class AiClient {
         JSONObject body = new JSONObject().put("contents", new JSONArray().put(new JSONObject().put("role", "user").put("parts", parts)))
                 .put("generationConfig", gen);
         HttpURLConnection c = Net.open(url);
-        c.setConnectTimeout(15000);
-        c.setReadTimeout(60000);
+        c.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        c.setReadTimeout(STT_READ_TIMEOUT_MS);   // 4.4.4: 30 s (was 60 s) for one spoken turn
         c.setRequestMethod("POST");
         c.setDoOutput(true);
         c.setRequestProperty("Content-Type", "application/json");
@@ -537,7 +694,7 @@ final class AiClient {
 
     String transcribeGemini(byte[] audio, String format, boolean english) throws Exception {
         JSONArray content = new JSONArray()
-                .put(new JSONObject().put("type", "text").put("text", english ? STT_INSTRUCTION :
+                .put(new JSONObject().put("type", "text").put("text", english ? sttInstruction() :
                         "Transcribe this audio exactly as spoken, in the language spoken. Return only the words, with no "
                         + "quotes, labels, timestamps or commentary. If there is no speech, return an empty response."))
                 .put(new JSONObject().put("type", "input_audio").put("input_audio", new JSONObject()
@@ -545,7 +702,8 @@ final class AiClient {
         JSONArray messages = new JSONArray().put(new JSONObject().put("role", "user").put("content", content));
         JSONObject body = new JSONObject().put("model", geminiSttModel == null || geminiSttModel.trim().isEmpty() ? model : geminiSttModel.trim())
                 .put("messages", messages).put("temperature", 0);
-        JSONObject m = new JSONObject(post(chatUrl, "application/json", body.toString().getBytes(StandardCharsets.UTF_8)))
+        JSONObject m = new JSONObject(post(chatUrl, "application/json", body.toString().getBytes(StandardCharsets.UTF_8), key,
+                        english ? STT_READ_TIMEOUT_MS : 120000))   // 4.4.4: a call turn doesn't wait 2 minutes
                 .getJSONArray("choices").getJSONObject(0).getJSONObject("message");
         Object c = m.opt("content");
         String t;
@@ -600,7 +758,7 @@ final class AiClient {
                 .put("input", text).put("response_format", "mp3")
                 .put("instructions", "Speak casually and warmly, like a friend on a video call.");
         HttpURLConnection c = Net.open(url);
-        c.setConnectTimeout(15000);
+        c.setConnectTimeout(CONNECT_TIMEOUT_MS);   // 4.4.4
         c.setReadTimeout(60000);
         c.setRequestMethod("POST");
         c.setDoOutput(true);
@@ -623,10 +781,54 @@ final class AiClient {
     private String post(String url, String contentType, byte[] body) throws Exception { return post(url, contentType, body, key); }
 
     private String post(String url, String contentType, byte[] body, String authKey) throws Exception {
+        return post(url, contentType, body, authKey, 120000);
+    }
+
+    // ---- 4.4.4: slow or patchy networks (mobile data in much of the world, high-latency links) ----
+    /** Connect timeout for AI requests. 20 s (was 15) so a slow cellular handshake isn't counted as "no internet". */
+    static final int CONNECT_TIMEOUT_MS = 20000;
+    /** Read timeout for one spoken turn's transcription. */
+    static final int STT_READ_TIMEOUT_MS = 30000;
+    /** Pause before the one retry. */
+    static final long RETRY_PAUSE_MS = 700;
+
+    /**
+     * 4.4.4: the connection itself failed (DNS hiccup, refused, reset, TLS handshake, connect timeout), so nothing reached
+     * the server and sending again is safe. A read timeout after the request went out is NOT retried here: the server may
+     * have done the work, and the user would wait twice.
+     */
+    static boolean transientNet(Exception e) {
+        if (e instanceof java.net.UnknownHostException || e instanceof java.net.ConnectException
+                || e instanceof java.net.NoRouteToHostException || e instanceof javax.net.ssl.SSLHandshakeException) return true;
+        String m = e == null || e.getMessage() == null ? "" : e.getMessage().toLowerCase(java.util.Locale.ROOT);
+        if (e instanceof java.net.SocketTimeoutException) return m.contains("connect");
+        return e instanceof java.io.IOException && (m.contains("connection reset") || m.contains("unexpected end of stream")
+                || m.contains("connection abort") || m.contains("broken pipe"));
+    }
+
+    /** 4.4.4: worth one more try: a connection failure, or the server/gateway saying it's briefly unavailable. */
+    static boolean retryable(Exception e) {
+        String m = e == null || e.getMessage() == null ? "" : e.getMessage();
+        return transientNet(e) || m.startsWith("HTTP 502") || m.startsWith("HTTP 503") || m.startsWith("HTTP 504");
+    }
+
+    /** 4.4.4: one POST with one retry on a connection failure or 502/503/504. */
+    private String post(String url, String contentType, byte[] body, String authKey, int readTimeoutMs) throws Exception {
+        try {
+            return postOnce(url, contentType, body, authKey, readTimeoutMs);
+        } catch (Exception e) {
+            if (!retryable(e) || offlineNow()) throw e;
+            MicDoctor.log("AI request: connection problem, trying once more");
+            Thread.sleep(RETRY_PAUSE_MS);
+            return postOnce(url, contentType, body, authKey, readTimeoutMs);
+        }
+    }
+
+    private String postOnce(String url, String contentType, byte[] body, String authKey, int readTimeoutMs) throws Exception {
         if (offlineNow()) throw new java.io.IOException(Offline.BLOCKED);
         HttpURLConnection c = Net.open(url);
-        c.setConnectTimeout(15000);
-        c.setReadTimeout(120000);
+        c.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        c.setReadTimeout(readTimeoutMs);
         c.setRequestMethod("POST");
         c.setDoOutput(true);
         c.setRequestProperty("Content-Type", contentType);

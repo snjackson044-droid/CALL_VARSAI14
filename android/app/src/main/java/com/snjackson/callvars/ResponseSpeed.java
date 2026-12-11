@@ -26,7 +26,7 @@ final class ResponseSpeed {
     static final String DEFAULT_FAST_MODEL = "gpt-4.1-nano";
 
     static volatile String preset = BALANCED;
-    static volatile int silenceMs = 500;
+    static volatile int silenceMs = 800;   // 4.4.4: was 500 (see defaultSilence)
     static volatile int maxSentences = 3;
     static volatile boolean stream = true;
     static volatile boolean bargeIn = true;
@@ -39,6 +39,7 @@ final class ResponseSpeed {
     private ResponseSpeed() {}
 
     static void load(SharedPreferences p) {
+        migrate444(p);
         preset = p.getString("speed_preset", BALANCED);
         silenceMs = clamp(p.getInt("speed_silence_ms", defaultSilence(preset)), MIN_SILENCE, MAX_SILENCE);
         maxSentences = p.getInt("speed_max_sentences", defaultSentences(preset));
@@ -49,12 +50,37 @@ final class ResponseSpeed {
         thoroughModel = p.getString("speed_thorough_model", "").trim();
     }
 
+    /**
+     * 4.4.4: 500 ms (Balanced) and 350 ms (Fast) ended his turn at ordinary mid-sentence pauses, so one sentence went out
+     * as two or three fragments, each transcribed on its own (often badly) and answered out of context. 800 / 550 ms let a
+     * normal breath or "um" pass; the short-fragment grace in TurnTaker covers the rest.
+     */
     static int defaultSilence(String preset) {
         switch (preset) {
-            case FAST: return 350;
+            case FAST: return 550;
             case THOROUGH: return 900;
-            default: return 500;
+            default: return 800;
         }
+    }
+
+    /** 4.4.4: the old defaults, for the one-time move to the new ones. */
+    private static final int OLD_FAST_SILENCE = 350, OLD_BALANCED_SILENCE = 500;
+    private static final String MIGRATED_444 = "speed_silence_migrated_444";
+
+    /**
+     * 4.4.4: once, moves a saved silence wait to the new default, but only when it is exactly the old default of its
+     * preset (the user never touched the slider; moving the slider switches the preset to Custom). Custom values stay.
+     */
+    private static void migrate444(SharedPreferences p) {
+        if (p.getBoolean(MIGRATED_444, false)) return;
+        SharedPreferences.Editor e = p.edit().putBoolean(MIGRATED_444, true);
+        if (p.contains("speed_silence_ms")) {
+            String pr = p.getString("speed_preset", BALANCED);
+            int saved = p.getInt("speed_silence_ms", -1);
+            if (BALANCED.equals(pr) && saved == OLD_BALANCED_SILENCE) e.putInt("speed_silence_ms", defaultSilence(BALANCED));
+            else if (FAST.equals(pr) && saved == OLD_FAST_SILENCE) e.putInt("speed_silence_ms", defaultSilence(FAST));
+        }
+        e.apply();
     }
 
     static int defaultSentences(String preset) {
@@ -129,7 +155,9 @@ final class ResponseSpeed {
 
         Switch streamSw = toggle(form, "Start talking at her first sentence (don't wait for the whole reply)", stream);
         Switch bargeSw = toggle(form, "Interrupt her by talking (she stops when you speak)", bargeIn);
-        Ui.note(form, "With interrupting off, she finishes what she's saying and ignores the microphone until she's done.");
+        Ui.note(form, "With interrupting off, she finishes what she's saying and ignores the microphone until she's done. "
+                + "On the loudspeaker, interrupting takes a clearly louder voice so her own voice can't cut her off; with a "
+                + "headset it works at a normal volume.");   // 4.4.4
 
         Runnable[] show = new Runnable[1];
         show[0] = () -> {

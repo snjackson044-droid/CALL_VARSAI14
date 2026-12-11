@@ -21,17 +21,43 @@ final class TurnTaker {
     double floorMinDb = -72;
     /** 4.4.2: audio kept from before speech starts, so recognizers get the whole first word. */
     int preRollMs = 400;
+    /**
+     * 4.4.4: a turn with less than this much speech in it ("so", "and the", half a word) doesn't end at the normal
+     * silence wait: it waits up to shortGraceMs longer for him to go on, and anything he says next joins the same turn.
+     * If he really meant just "yes" or "okay", it still goes out, only a little later. Before, such fragments went to the
+     * recognizer alone (often with her voice's tail in them), came back garbled, and she said she didn't understand.
+     */
+    int shortTurnMs = 600, shortGraceMs = 700;
+    /**
+     * 4.4.4: barge-in may tolerate this much of a dip (between syllables) without restarting the count. Her own echo
+     * never counts toward a barge-in, because the echo estimate below follows her level for the whole reply.
+     */
+    int bargeInGapMs = 60;
+    /** 4.4.4: how fast the echo estimate falls when her voice gets quieter (dB per 20 ms frame; 0.1 = 5 dB/s). */
+    double echoDecayDb = 0.1;
 
     private double level = -90, noise = -60, echo = -60;
     private final double[] minWin = new double[150];   // 4.4.1: ~3 s of frame levels (20 ms frames)
     private int minPos, minFill;
     private boolean talking, gapUsed;
     private int onsetMs, talkMs, silentMs, agentMs, sinceBackchannel = 1 << 20;
+    private int onsetGapMs;   // 4.4.4: dip time inside a barge-in onset
+    // 4.4.4: her voice is actually coming out of the speaker (not just "replying" while the next sentence loads).
+    private boolean wasAudible;
+    private int warmMs, quietMs;
+    /** 4.4.4: after her voice stops (between sentences), the room still rings this long; treat it as her. */
+    int echoTailMs = 300;
     private short[] preRoll = new short[0];
     private short[] utt = new short[SAMPLE_RATE * 4];
     private int uttLen;
 
-    int feed(short[] s, int n, boolean agentSpeaking) {
+    int feed(short[] s, int n, boolean agentSpeaking) { return feed(s, n, agentSpeaking, agentSpeaking); }
+
+    /**
+     * 4.4.4: agentSpeaking = she holds the floor (a reply is under way); agentAudible = her voice is playing right now.
+     * They differ between streamed sentences, while the next one is still being fetched.
+     */
+    int feed(short[] s, int n, boolean agentSpeaking, boolean agentAudible) {
         if (n <= 0) return NONE;
         double sum = 0;
         for (int i = 0; i < n; i++) sum += (double) s[i] * s[i];
@@ -61,16 +87,33 @@ final class TurnTaker {
         double floor = Math.max(noise, floorMinDb);
 
         boolean loud = !gatedFrame && level > floor + speechAboveNoiseDb && level > minSpeechDb;
+        // 4.4.4: decide against the echo level of the frames BEFORE this one, then update it. The estimate is a peak
+        // follower for the whole time she speaks (4.4.3 only took the peak in her first 400 ms, then let it sink, so a
+        // louder word later in her reply leaked into the mic, looked like him and cut her off mid-sentence: the stutter).
+        // It jumps up to any frame that isn't itself a barge-in candidate and falls back slowly (echoDecayDb per frame).
+        // While her voice plays (or its room tail rings), a barge-in must beat her echo by bargeInExtraDb, and never in the
+        // first 400 ms after her voice (re)starts, while the estimate catches up. In a gap between sentences there is no
+        // echo to beat, so it's measured against the room. The echo level is held through the gap, not let sink.
+        boolean veryLoud = false;
         if (agentSpeaking) {
-            if (agentMs < 400) echo = agentMs == 0 ? level : Math.max(echo, level);
-            else if (level < echo) echo = echo * 0.95 + level * 0.05;
-            else if (onsetMs == 0) echo += 0.05;
+            if (agentAudible) { if (!wasAudible) warmMs = 0; quietMs = 0; }
+            else if (quietMs < 1000000) quietMs += ms;
+            boolean hearHer = agentAudible || quietMs < echoTailMs;
+            double ref = hearHer ? Math.max(echo, floor) : floor;
+            veryLoud = loud && agentMs >= 400 && (!hearHer || warmMs >= 400) && level > ref + bargeInExtraDb;
+            if (agentMs == 0) echo = Math.max(noise, gatedFrame ? noise : level);
+            else if (hearHer && !gatedFrame && !veryLoud && level > echo) echo = level;
+            else if (agentAudible) echo = Math.max(echo - echoDecayDb * ms / 20.0, noise);
+            if (agentAudible) warmMs += ms;
+            wasAudible = agentAudible;
             agentMs += ms;
         } else {
             agentMs = 0;
+            warmMs = 0;
+            quietMs = 0;
+            wasAudible = false;
             echo = noise;
         }
-        boolean veryLoud = loud && agentMs >= 400 && level > Math.max(echo, floor) + bargeInExtraDb;
 
         int keep = SAMPLE_RATE * preRollMs / 1000;   // 4.4.2: 400 ms (was 300) so the first syllable is never clipped
         int newLen = Math.min(keep, preRoll.length + n);
@@ -84,8 +127,11 @@ final class TurnTaker {
 
         if (!talking) {
             if (agentSpeaking) {
-                onsetMs = veryLoud ? onsetMs + ms : 0;
-                if (onsetMs >= bargeInMs) { begin(); return BARGE_IN; }
+                // 4.4.4: a short dip between syllables doesn't restart the count; a longer one does.
+                if (veryLoud) { onsetMs += ms; onsetGapMs = 0; }
+                else if (onsetMs > 0 && (onsetGapMs += ms) < bargeInGapMs) { /* keep counting */ }
+                else { onsetMs = 0; onsetGapMs = 0; }
+                if (onsetMs >= bargeInMs) { onsetGapMs = 0; begin(); return BARGE_IN; }
                 return NONE;
             }
             onsetMs = loud ? onsetMs + ms : 0;
@@ -102,6 +148,9 @@ final class TurnTaker {
             return NONE;
         }
         silentMs += ms;
+        // 4.4.4: a very short fragment waits a little longer for the rest of the sentence (see shortTurnMs).
+        if (silentMs >= endOfTurnMs && talkMs < shortTurnMs && talkMs >= minUtteranceMs
+                && silentMs < endOfTurnMs + shortGraceMs) return NONE;
         if (silentMs >= endOfTurnMs) {
             talking = false;
             onsetMs = 0;
@@ -119,6 +168,8 @@ final class TurnTaker {
     }
 
     boolean userTalking() { return talking; }
+    /** 4.4.4: how much speech (ms, not counting the silence after it) was in the turn that just finished. */
+    int lastTalkMs() { return talkMs; }
     double levelDb() { return level; }
     /** 4.4.1: the room's noise floor right now, in dBFS (for the meter and the phantom check). */
     double noiseDb() { return Math.max(noise, floorMinDb); }

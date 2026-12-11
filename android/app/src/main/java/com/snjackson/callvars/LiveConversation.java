@@ -82,6 +82,29 @@ final class LiveConversation {
     private boolean backchannels = true;
     /** Until this time, the mic is ignored so her own "mm-hm" isn't taken for you talking. */
     private volatile long echoUntil = 0;
+    /** 4.4.4: her voice comes out of the phone's loudspeaker (not a wired / Bluetooth / USB headset or the earpiece). */
+    private volatile boolean onLoudspeaker = true;
+
+    /**
+     * 4.4.4: how long the mic stays deaf after her voice ends. On the loudspeaker the last word is still in the phone's
+     * output buffer and ringing in the room when the player says "done" (300 ms let her last syllable through as "his"
+     * turn); a headset has no room echo, so it keeps the 4.4.1 300 ms.
+     */
+    private long echoTailMs() { return onLoudspeaker ? 650 : 300; }
+
+    /** 4.4.4: true when the call's audio plays on the built-in loudspeaker. */
+    static boolean loudspeakerRoute(AudioManager am) {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                android.media.AudioDeviceInfo d = am.getCommunicationDevice();
+                if (d != null) return d.getType() == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER;
+            }
+            if (am.isWiredHeadsetOn() || am.isBluetoothScoOn()) return false;
+            return am.isSpeakerphoneOn();
+        } catch (Exception e) {
+            return true;   // unknown: assume the worst case for echo
+        }
+    }
 
     // ---- 3.7: voice lock, spoken commands, wake-word calls that end on their own ----
     /** Voice lock: returns false for speech that isn't the enrolled user's (null = everyone). */
@@ -107,6 +130,8 @@ final class LiveConversation {
     private volatile String micSource = "";
     private volatile double micDb = -120, floorDb = -70;
     private int recognizerErrors;
+    /** 4.4.4: the phone recognizer said it can't do the phone's language; stop asking for it this call. */
+    private volatile boolean recognizerLangRefused;
     /** Mic test during a call: the next few seconds of raw call audio. */
     private volatile short[] capBuf;
     private volatile int capLen;
@@ -249,7 +274,8 @@ final class LiveConversation {
                 + "You can actually do things with your tools: write code (always put it in show_code, then say in a "
                 + "sentence what it does, never read code aloud), check the weather, read and add calendar events, "
                 + "read and send email, work with GitHub, and solve triangle equations with the Call_Vars engine. Use a "
-                + "tool whenever it gives a better answer than guessing. You can also build things: write files in your "
+                + "tool whenever it gives a better answer than guessing, and never say you can't do something one of your tools can do "   // 4.4.4
+                + "(check your tools first). You can also build things: write files in your "
                 + "workspace, run JavaScript, and open HTML you made, see the user's surroundings with look_around (back or front camera), know where the phone is with where_am_i (GPS), ask ChatGPT or Gemini with ask_ai, draw pictures with create_image (example images, sketches, rough drafts, blueprints, diagrams; say in a sentence what you drew), and look at photos, videos, audio and files the "
                 + "user shares with you. Follow the approval rules below. "
                 + "If a line of yours ends with [cut off], they interrupted you: don't repeat it, follow where they went. "
@@ -259,6 +285,8 @@ final class LiveConversation {
                 + "report with no keys in it that they can paste to whoever helps them; and Settings > Keys > Back up keys saves every key "
                 + "in one PIN-locked file in Documents/CallVarsAI, so after a reinstall they tap Restore my keys and enter the PIN instead "
                 + "of typing keys again. "
+                + "You talk with people all over the world: answer in the language they speak to you, and treat every accent "
+                + "as normal. "   // 4.4.4: worldwide users
                 + "You are an AI, and you say so plainly if asked. Never claim to have a soul, secret plans, or hidden "
                 + "voices, even as a joke that could be taken seriously.";
     }
@@ -552,7 +580,7 @@ final class LiveConversation {
                             main.removeCallbacks(captionTick);
                             spokenChars = currentReply.length();
                             replying = false;
-                            echoUntil = System.currentTimeMillis() + 300;   // 4.4.1: her last word's echo isn't you
+                            echoUntil = System.currentTimeMillis() + echoTailMs();   // 4.4.1: her last word's echo isn't you (4.4.4: longer on the loudspeaker)
                             face.setTalking(false);
                             face.setMood(running ? FaceView.LISTENING : FaceView.IDLE);
                             main.postDelayed(() -> { if (!replying) ui.liveCaption(""); }, 900);
@@ -630,7 +658,7 @@ final class LiveConversation {
 
         @Override public void onDone(String id) {
             if (id != null && id.startsWith("render:")) { java.util.concurrent.CountDownLatch l = renders.get(id); if (l != null) l.countDown(); return; }
-            if (BACKCHANNEL.equals(id) || "preview".equals(id)) echoUntil = System.currentTimeMillis() + 400;
+            if (BACKCHANNEL.equals(id) || "preview".equals(id)) echoUntil = System.currentTimeMillis() + Math.max(400, echoTailMs());   // 4.4.4
             if (REPLY.equals(id)) finished();
             else if (id != null && id.startsWith(PART)) main.post(LiveConversation.this::partDone);
         }
@@ -670,7 +698,7 @@ final class LiveConversation {
             touch();
             spokenChars = currentReply.length();
             replying = false;
-            echoUntil = System.currentTimeMillis() + 300;   // 4.4.1: her last word's echo isn't you
+            echoUntil = System.currentTimeMillis() + echoTailMs();   // 4.4.1: her last word's echo isn't you (4.4.4: longer on the loudspeaker)
             main.postDelayed(() -> { if (!replying) ui.liveCaption(""); }, 900);
             main.post(() -> {
                 face.setTalking(false);
@@ -715,7 +743,14 @@ final class LiveConversation {
     @SuppressWarnings("MissingPermission")
     private void audioLoop() {
         int rate = TurnTaker.SAMPLE_RATE;
-        java.util.List<Integer> order = MicDoctor.order(ctx);
+        java.util.List<Integer> order = new java.util.ArrayList<>(MicDoctor.order(ctx));
+        // 4.4.4: on the loudspeaker, the Voice call source goes first: it is the one Android (and Samsung) run the phone's
+        // own hardware echo canceler on in a call, so far less of her voice comes back into the mic. Mic test's choice and
+        // the rest of the chain follow, and a source that only gives silence is still skipped as before.
+        AudioManager routeAm = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+        onLoudspeaker = loudspeakerRoute(routeAm);
+        if (onLoudspeaker && order.remove(Integer.valueOf(MediaRecorder.AudioSource.VOICE_COMMUNICATION)))
+            order.add(0, MediaRecorder.AudioSource.VOICE_COMMUNICATION);
         int pos = 0;
         boolean btDropped = false, giveUpChecking = false, remembered = false;
         AudioRecord rec = null;
@@ -747,7 +782,7 @@ final class LiveConversation {
         Whisper.tune(turns, Whisper.on(ctx));
         tuneBargeIn(turns, source);
         short[] frame = new short[320];
-        long lastMeter = 0, audibleAt = System.currentTimeMillis();
+        long lastMeter = 0, audibleAt = System.currentTimeMillis(), lastRoute = 0;
         try {
             while (running && duplexOn && !Thread.currentThread().isInterrupted()) {
                 int n = MicDoctor.read(rec, frame, 0, frame.length);   // 4.4.2: always 16 kHz mono, whatever the mic really records at
@@ -812,6 +847,15 @@ final class LiveConversation {
                 }
                 micDb = raw;
                 long now = System.currentTimeMillis();
+                if (now - lastRoute >= 1000) {   // 4.4.4: the route can change mid-call (headset in or out, Bluetooth dropped)
+                    lastRoute = now;
+                    boolean ls = loudspeakerRoute(routeAm);
+                    if (ls != onLoudspeaker) {
+                        onLoudspeaker = ls;
+                        tuneBargeIn(turns, source);
+                        MicDoctor.log("Call audio now on " + (ls ? "the loudspeaker" : "a headset / earpiece"));
+                    }
+                }
                 if (now - lastMeter >= 100) {
                     lastMeter = now;
                     double fl = turns.noiseDb();
@@ -834,8 +878,9 @@ final class LiveConversation {
                 }
                 MicTap mt = micTap;   // 4.4: Live Studio mixes the call microphone into the stream
                 if (mt != null) try { mt.pcm(frame, n, rate); } catch (Exception ignored) { }
+                boolean audible = speaking();   // 4.4.4: asked once per frame (it is a call into the voice engine)
                 // A reply that never makes a sound (voice engine died, network stalled) must not keep the mic muted.
-                if (!replying || speaking()) audibleAt = now;
+                if (!replying || audible) audibleAt = now;
                 else if (now - audibleAt > 20000) {
                     audibleAt = now;
                     MicDoctor.log("Reply made no sound for 20 s; listening again");
@@ -844,11 +889,11 @@ final class LiveConversation {
                 boost.process(frame, n);
                 if (turns.userTalking()) boost.noteSpeech();
                 turns.endOfTurnMs = ResponseSpeed.silenceMs;   // 3.9 Response speed: how long a pause ends your turn
-                if (!replying && (now < echoUntil || speaking()))
+                if (!replying && (now < echoUntil || audible))
                     java.util.Arrays.fill(frame, 0, n, (short) 0);   // her own little sounds, not you
                 if (replying && !ResponseSpeed.bargeIn)
                     java.util.Arrays.fill(frame, 0, n, (short) 0);   // interrupting is off: she finishes first
-                int e = turns.feed(frame, n, replying);
+                int e = turns.feed(frame, n, replying, audible);   // 4.4.4: the echo estimate knows when she's actually audible
                 if (e == TurnTaker.NONE && idleTooLong()) { main.post(this::stop); break; }
                 switch (e) {
                     case TurnTaker.USER_STARTED:
@@ -874,9 +919,10 @@ final class LiveConversation {
                         softReply = Whisper.back(ctx) && boost.wasWhisper();   // 4.2: whisper back
                         short[] pcm = turns.takeUtterance();
                         double fl = turns.noiseDb();
+                        int talked = turns.lastTalkMs();
                         int gen = generation.incrementAndGet();
                         main.post(() -> { face.nod(); face.setMood(FaceView.THINKING); ui.status("Writing down what you said\u2026"); });
-                        worker.execute(() -> handleTurn(pcm, gen, fl));
+                        worker.execute(() -> handleTurn(pcm, gen, fl, talked));
                         break;
                     }
                     default:
@@ -892,11 +938,20 @@ final class LiveConversation {
     /**
      * 4.4.1: sources other than the voice-call one usually skip the phone's echo canceler, so on the loudspeaker her own
      * voice reaches the mic louder. Interrupting her then takes a clearly louder voice, so she doesn't cut herself off.
+     * 4.4.4: on the loudspeaker (the S22 Ultra report), even the voice-call source let enough of her voice through that a
+     * 10 dB / 220 ms rule fired on her own words, cutting her off mid-sentence over and over. On the loudspeaker it now
+     * takes a voice 18 dB over her echo for 450 ms (22 dB / 600 ms without the voice-call echo canceler): a deliberate
+     * "wait, stop" works, her echo doesn't. A wired / Bluetooth headset keeps the quick 4.4.1 values.
      */
     private void tuneBargeIn(TurnTaker t, int source) {
         boolean voiceCall = source == MediaRecorder.AudioSource.VOICE_COMMUNICATION;
-        t.bargeInExtraDb = voiceCall ? 10 : 15;
-        t.bargeInMs = voiceCall ? 220 : 320;
+        if (onLoudspeaker) {
+            t.bargeInExtraDb = voiceCall ? 18 : 22;
+            t.bargeInMs = voiceCall ? 450 : 600;
+        } else {
+            t.bargeInExtraDb = voiceCall ? 10 : 15;
+            t.bargeInMs = voiceCall ? 220 : 320;
+        }
     }
 
     /**
@@ -926,7 +981,7 @@ final class LiveConversation {
      * with the offline Vosk model (if installed) and the phone's own recognizer (Android 13+). If nothing can write it
      * down, the rest of the call listens with the phone's recognizer instead of going deaf.
      */
-    private void handleTurn(short[] pcm, int gen, double noiseFloor) {
+    private void handleTurn(short[] pcm, int gen, double noiseFloor, int talkMs) {
         java.util.function.Predicate<short[]> gate = speakerGate;
         if (gate != null && !gate.test(pcm)) {
             MicDoctor.log("Turn ignored by voice lock");
@@ -946,8 +1001,10 @@ final class LiveConversation {
         String heard = "";
         String how = ai.offlineNow() ? "offline speech" : ai.gemini() ? "Gemini" : "OpenAI";
         Exception err = null;
+        double conf = Double.NaN;   // 4.4.4: the recognizer's own confidence, when it gives one
         try {
             String t = ai.transcribe(wav);
+            conf = ai.lastSttConfidence;
             heard = t == null ? "" : t.trim();
         } catch (Exception e) {
             err = e;
@@ -971,11 +1028,14 @@ final class LiveConversation {
             }
             if (alt.isEmpty()) {
                 main.post(() -> ui.status("Trying the phone's speech recognizer\u2026"));
-                String p = PhoneStt.transcribePcm(ctx, clean, 8000);
+                // 4.4.4: the phone recognizer gets the turn's length plus 2.5 s, 3 to 5 s in all (was a flat 8 s, which could
+                // become 16 s when the on-device try timed out and the online one ran after it).
+                String p = PhoneStt.transcribePcm(ctx, clean, Math.max(3000, Math.min(5000, ms + 2500)));
                 if (p != null && !p.isEmpty()) { alt = p; how = "phone recognizer"; }
             }
             if (!alt.isEmpty()) {
                 heard = alt;
+                conf = Double.NaN;
                 sent.recognizer = how;
                 sent.words = true;
                 { String info = sent.line(); main.post(() -> ui.sttInfo(info)); }
@@ -1003,10 +1063,44 @@ final class LiveConversation {
                 ui.status(energetic ? "I heard sound but no words. Try again a little closer" : "Listening. I didn't catch words, so I stayed quiet"); });
             return;
         }
+        // 4.4.4: a garbled or very unsure transcript. Before, it went to the AI as if certain, and she'd answer "I didn't
+        // understand that" as if his English were the problem. Now a hopeless one gets a quick, natural "say that again"
+        // (on the phone, no network) and an unsure one goes to the AI tagged, so it can guess the meaning or ask naturally.
+        boolean garbled = garbled(heard);
+        boolean unsure = !Double.isNaN(conf) && conf < UNSURE_CONF;
+        boolean hopeless = garbled || (!Double.isNaN(conf) && conf < HOPELESS_CONF && (talkMs < 1500 || words(heard) <= 3));
+        if (!Double.isNaN(conf)) MicDoctor.log(String.format(Locale.US, "Transcript confidence %.2f%s", conf, hopeless ? " (asking again)" : unsure ? " (unsure)" : ""));
+        if (hopeless && englishPhone()) {
+            String again = SAY_AGAIN[rnd.nextInt(SAY_AGAIN.length)];
+            main.post(() -> { ui.heard("", "unclear"); ui.caption(name, again); say(again); });
+            return;
+        }
         String h = heard, hw = how;
         main.post(() -> ui.heard(h, hw));
         ai.typedTurn = false;   // 4.3.1: spoken: no URLs in the reply
-        answer(heard, gen);
+        answer(heard, gen, hopeless || unsure ? " [speech recognition unsure]" : "");
+    }
+
+    /** 4.4.4: below this average token probability a transcript is "unsure"; below HOPELESS_CONF a short one is asked again. */
+    static final double UNSURE_CONF = 0.55, HOPELESS_CONF = 0.30;
+    /** 4.4.4: natural ways to ask him to repeat (English phones; other languages let the AI ask in his language). */
+    private static final String[] SAY_AGAIN = {"Sorry, I missed that. Say it again?", "Hmm, I didn't quite catch that. One more time?",
+            "Sorry, the line cut out for a second. What was that?"};
+
+    private static boolean englishPhone() { return "en".equals(Locale.getDefault().getLanguage()); }
+
+    private static int words(String t) { String s = t == null ? "" : t.trim(); return s.isEmpty() ? 0 : s.split("\\s+").length; }
+
+    /** 4.4.4: text with hardly any letters in it ("...", "?!", "- -") is a recognizer artefact, not speech. */
+    static boolean garbled(String t) {
+        if (t == null) return true;
+        int letters = 0, other = 0;
+        for (int i = 0; i < t.length(); i++) {
+            char c = t.charAt(i);
+            if (Character.isLetterOrDigit(c)) letters++;
+            else if (!Character.isWhitespace(c) && c != '\'' && c != ',' && c != '.' && c != '?' && c != '!') other++;
+        }
+        return letters == 0 || (letters < 3 && other > letters);
     }
 
     /** 4.4.1: the AI key was refused, the account is out of credit, or there's no internet. */
@@ -1018,8 +1112,14 @@ final class LiveConversation {
                 || m.contains("timeout") || m.contains("timed out") || m.contains("failed to connect");
     }
 
-    /** Thinks about what was heard and says the answer, unless they kept talking. */
-    private void answer(String heard, int gen) {
+    private void answer(String heard, int gen) { answer(heard, gen, ""); }
+
+    /**
+     * Thinks about what was heard and says the answer, unless they kept talking. 4.4.4: sttNote (e.g. " [speech recognition
+     * unsure]") goes to the AI only, not to the captions, the phone's own commands or the math engine.
+     */
+    private void answer(String heard, int gen, String sttNote) {
+        String askText = sttNote == null || sttNote.isEmpty() ? heard : heard + sttNote;
         String said = heard;
         main.post(() -> ui.caption("You", said));
         // 4.4.1: "Hey Call_Vars, can you hear me?" gets an instant answer on the phone, no network needed.
@@ -1042,11 +1142,11 @@ final class LiveConversation {
             return;
         }
         String reply = ai.hasAttachments() ? "" : NativeEngine.solve(heard);
-        if (reply.isEmpty() && ai.configured() && ResponseSpeed.stream) { answerStreaming(heard, gen); return; }
+        if (reply.isEmpty() && ai.configured() && ResponseSpeed.stream) { answerStreaming(heard, askText, gen); return; }
         if (reply.isEmpty()) {
             if (!ai.configured()) reply = offlineOr(heard, "I heard you say: " + heard + ". Add an AI key in Settings, or restore your keys, and I can really talk.");
             else {
-                try { reply = ai.ask(heard); }
+                try { reply = ai.ask(askText); }
                 catch (Exception e) { reply = keyOrNetworkProblem(e) ? offlineOr(heard, whyFailed(e)) : whyFailed(e); }
             }
         }
@@ -1075,7 +1175,7 @@ final class LiveConversation {
     // ---- 3.9: streamed replies, spoken sentence by sentence ----
 
     /** Asks with streaming and starts speaking at the first complete sentence. Runs on the worker thread. */
-    private void answerStreaming(String heard, int gen) {
+    private void answerStreaming(String heard, String askText, int gen) {
         StringBuilder buf = new StringBuilder();
         boolean[] started = {false};
         java.util.function.Consumer<String> onText = t -> {
@@ -1091,7 +1191,7 @@ final class LiveConversation {
         String full;
         Exception[] err = {null};
         try {
-            full = ai.ask(heard, onText);
+            full = ai.ask(askText, onText);
         } catch (Exception e) {
             full = null;
             err[0] = e;
@@ -1311,6 +1411,13 @@ final class LiveConversation {
                     if (running && idleTooLong()) { stop(); return; }
                     // 4.4.1: say what's wrong instead of retrying silently forever.
                     boolean quiet = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT;
+                    // 4.4.4: ERROR_LANGUAGE_NOT_SUPPORTED / _UNAVAILABLE (12, 13): try again with the recognizer's own default.
+                    if ((error == 12 || error == 13) && !recognizerLangRefused) {
+                        recognizerLangRefused = true;
+                        MicDoctor.log("Phone recognizer can't do " + Locale.getDefault().toLanguageTag() + "; using its default language");
+                        if (running && !replying) main.postDelayed(LiveConversation.this::listenOnce, 200);
+                        return;
+                    }
                     if (!quiet) {
                         recognizerErrors++;
                         MicDoctor.log("Phone recognizer error " + error);
@@ -1347,6 +1454,8 @@ final class LiveConversation {
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+        // 4.4.4: the phone's own language and region (en-NG, sw-KE, fr-SN...), unless this recognizer said it can't do it.
+        if (!recognizerLangRefused) i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag());
         if (ai.offlineNow()) i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);   // 4.3 Offline mode
         // 3.9 Response speed: a hint to the recognizer (some phones ignore it).
         i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, (long) ResponseSpeed.silenceMs);
