@@ -139,7 +139,9 @@ final class EmailAutoReply {
             Handler main = new Handler(Looper.getMainLooper());
             io.execute(() -> {
                 String r;
-                try { r = runOnce(a.getApplicationContext(), true); } catch (Exception ex) { r = "Couldn't check: " + safe(a, ex); }
+                try { r = runOnce(a.getApplicationContext(), true); } catch (Exception ex) { r = (ex instanceof javax.mail.AuthenticationFailedException)
+                        ? "Gmail rejected the password. Use a 16-letter App Password from myaccount.google.com/apppasswords (2-Step Verification must be on), not your normal Gmail password."
+                        : "Couldn't check: " + safe(a, ex); }
                 String fr = r;
                 main.post(() -> status.setText(fr));
             });
