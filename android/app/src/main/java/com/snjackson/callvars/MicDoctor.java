@@ -269,6 +269,8 @@ final class MicDoctor {
 
     private static final Pattern[] SECRET_SHAPES = {
             Pattern.compile("sk-[A-Za-z0-9_\\-]{8,}"), Pattern.compile("AIza[0-9A-Za-z_\\-]{16,}"),
+            Pattern.compile("AQ\\.[A-Za-z0-9_\\-.]{16,}"),                                 // 4.4.5: newer Gemini keys
+            Pattern.compile("ghp_[A-Za-z0-9]{12,}"),                                       // 4.4.5: GitHub classic tokens (explicit)
             Pattern.compile("gh[pousr]_[A-Za-z0-9]{12,}"), Pattern.compile("github_pat_[A-Za-z0-9_]{12,}"),
             Pattern.compile("r8_[A-Za-z0-9]{12,}"), Pattern.compile("hf_[A-Za-z0-9]{12,}"),
             Pattern.compile("live_[0-9]+_[A-Za-z0-9]{8,}"), Pattern.compile("(?i)bearer\\s+[A-Za-z0-9._\\-]{8,}"),

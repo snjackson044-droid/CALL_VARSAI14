@@ -596,6 +596,7 @@ final class KeyVault {
             {"GOOGLE_CSE_KEY", "google_cse_key"}, {"GOOGLE_SEARCH_KEY", "google_cse_key"},
             {"GOOGLE_CSE_CX", "google_cse_cx"}, {"GOOGLE_CSE_ID", "google_cse_cx"},
             {"MAIL_USER", "mail_user"}, {"EMAIL", "mail_user"}, {"MAIL_PASS", "s:mail_pass"}, {"EMAIL_APP_PASSWORD", "s:mail_pass"},
+            {"CALLVARS_EMAIL_APP_PASSWORD", "s:email_ar_pass"}, {"AUTOREPLY_APP_PASSWORD", "s:email_ar_pass"},
             {"REPLICATE_API_TOKEN", "s:replicate_token"}, {"REPLICATE_TOKEN", "s:replicate_token"},
             {"HF_TOKEN", "s:hf_token"}, {"HUGGINGFACE_TOKEN", "s:hf_token"},
             {"YOUTUBE_API_KEY", "s:live_yt_key"}, {"YOUTUBE_DATA_API_KEY", "s:live_yt_key"},

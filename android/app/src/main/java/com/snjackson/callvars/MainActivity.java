@@ -803,6 +803,8 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         EditText mailHost = field(form, "Email provider domain", prefs.getString("mail_host", "gmail.com"), false);
         // 4.4.3: propose_self_change only works on a repo the user chose (their own fork); empty = off.
         EditText selfRepo = field(form, "Repo for her proposed code changes (owner/name of your fork; empty = off)", SelfChange.repo(this), false);
+        // 4.4.5: CallVars answers its own inbox with the AI (off by default).
+        Runnable saveAutoReply = EmailAutoReply.settingsSection(this, form);
 
         // 3.6 features: updates, backup, remote, Replicate, Bluetooth, setup and help.
         Runnable saveFeatures = features.settingsSection(form);
@@ -859,6 +861,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
             Secrets.put(this, Secrets.GEMINI_KEY, gem.getText().toString());
             Secrets.put(this, Secrets.GITHUB_TOKEN, gh.getText().toString());
             Secrets.put(this, Secrets.MAIL_PASS, mailPass.getText().toString());
+            saveAutoReply.run();
             saveFeatures.run();
             saveSpeedModels.run();
             loadSettings();
