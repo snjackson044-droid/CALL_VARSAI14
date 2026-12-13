@@ -339,6 +339,7 @@ final class MicDoctor {
         b.append(SttAudio.summary());
         String le = lastSttError;
         if (!le.isEmpty()) b.append("Last speech-to-text error: ").append(le).append('\n');
+        try { b.append(LiveConnect.captureReports(c)); } catch (Throwable ignored) { }   // 4.4.12: no key values
         b.append("\nRecent events:\n");
         synchronized (LOG) { for (String l : LOG) b.append(l).append('\n'); }
         return redactSaved(c, b.toString());

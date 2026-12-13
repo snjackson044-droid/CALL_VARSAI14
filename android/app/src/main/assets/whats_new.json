@@ -1,5 +1,11 @@
 {
   "versions": [
+    {"version": "4.4.12", "date": "2026-12-13", "changes": [
+      "Keys fill in on their own, and Facebook goes live with CallVars on screen",
+      "Stream keys are found by themselves on every platform (YouTube, Facebook, Twitch, Kick, X, TikTok, Instagram): hidden keys are revealed, Copy buttons hand the key straight to CallVars, and the destination turns on",
+      "After CallVars' stream reaches Facebook, YouTube, Instagram, X or TikTok, CallVars presses Go live on that page for you (Facebook on Streaming software, never the webcam); Twitch and Kick go live on the stream alone",
+      "Go Live names any destination that is on but has no stream key, instead of going live to nothing"
+    ]},
     {"version": "4.4.11", "date": "2026-12-13", "changes": [
       "YouTube links with the Google account already on your phone",
       "Link all does YouTube first with one tap, no web sign-in; the YouTube page is only a fallback",

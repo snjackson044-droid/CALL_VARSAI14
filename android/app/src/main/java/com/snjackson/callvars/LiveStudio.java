@@ -71,6 +71,7 @@ final class LiveStudio implements LiveChat.Listener {
     private final java.util.function.Consumer<String> opener;
     final StudioDestinations dests;
     private final LiveConnect connect;   // 4.4.6: one-tap Connect for stream keys
+    private final LiveGoLive autoLive;   // 4.4.12: presses each platform's Go live once CallVars' RTMP reaches it
     private final Handler main = new Handler(Looper.getMainLooper());
 
     private final StudioVideo video = new StudioVideo();
@@ -122,6 +123,7 @@ final class LiveStudio implements LiveChat.Listener {
             refreshButtons();
         });
         this.connect.setManualEditor(this::editDest);
+        this.autoLive = new LiveGoLive(a, new YouTubeAccountLink(a), this::status);
         this.camera = new StudioCamera(a);
         this.chat = new LiveChat(a, this);
         video.title = prefs.getString("live_title", "");
@@ -195,7 +197,11 @@ final class LiveStudio implements LiveChat.Listener {
     private ConnectChecker checker(int i) {
         return new ConnectChecker() {
             @Override public void onConnectionStarted(String url) { setDest(i, "connecting"); }
-            @Override public void onConnectionSuccess() { setDest(i, "LIVE"); }
+            @Override public void onConnectionSuccess() {
+                setDest(i, "LIVE");
+                // 4.4.12: the platform now has CallVars' signal; Facebook / YouTube / Instagram / X / TikTok still need their Go live.
+                if (live && i < liveDests.size()) { StudioDestinations.Dest d = liveDests.get(i); main.post(() -> autoLive.onRtmpConnected(d)); }
+            }
             @Override public void onConnectionFailed(String reason) {
                 StreamBaseClient c = client(i);
                 if (live && c != null && c.reTry(5000, reason)) { setDest(i, "retrying: " + reason); return; }
@@ -227,11 +233,7 @@ final class LiveStudio implements LiveChat.Listener {
     void confirmGoLive(boolean solo) {
         List<StudioDestinations.Dest> act = dests.active();
         boolean rec = prefs.getBoolean("live_record", false);
-        if (act.isEmpty() && !rec) {
-            new AlertDialog.Builder(a).setTitle("No destination yet")
-                    .setMessage("Add a stream key under Destinations (or turn on Record to phone) first.").setPositiveButton("OK", null).show();
-            return;
-        }
+        if (act.isEmpty() || !onWithoutKey().isEmpty()) { keysCheck(solo); return; }
         String[] q = quality();
         int kbps = Integer.parseInt(q[4]) + 128;
         StringBuilder m = new StringBuilder();
@@ -258,13 +260,43 @@ final class LiveStudio implements LiveChat.Listener {
      */
     void goLiveOneTap() {
         if (isLive()) return;
-        List<StudioDestinations.Dest> act = dests.active();
-        if (act.isEmpty() && !prefs.getBoolean("live_record", false)) {
-            toast("Connect a destination first: tap Connect next to YouTube, Facebook, Twitch...");
-            refreshButtons();
-            return;
-        }
+        if (!keysCheck(false)) return;
         goLive(false);
+    }
+
+    /** 4.4.12: destinations that are turned on but have no stream key (or no server) yet. */
+    private List<StudioDestinations.Dest> onWithoutKey() {
+        List<StudioDestinations.Dest> out = new ArrayList<>();
+        for (StudioDestinations.Dest d : dests.all()) if (d.enabled && !d.ready()) out.add(d);
+        return out;
+    }
+
+    /**
+     * 4.4.12: Go Live never goes live to nothing. Turned-on destinations without a key are named; with none ready it stops
+     * (or, with Record on, asks before recording only). Returns true when going live may continue now.
+     */
+    private boolean keysCheck(boolean solo) {
+        List<StudioDestinations.Dest> act = dests.active(), missing = onWithoutKey();
+        boolean rec = prefs.getBoolean("live_record", false);
+        if (missing.isEmpty() && !act.isEmpty()) return true;
+        StringBuilder names = new StringBuilder();
+        for (int i = 0; i < missing.size(); i++) names.append(i > 0 ? ", " : "").append(missing.get(i).preset.name);
+        refreshButtons();
+        AlertDialog.Builder b = new AlertDialog.Builder(a);
+        if (act.isEmpty()) {
+            b.setTitle("Nothing to stream to yet").setMessage((missing.isEmpty() ? "No destination is turned on with a stream key."
+                    : "No stream key yet for: " + names + ".") + " Tap Connect next to it (CallVars finds the key by itself), then Go Live."
+                    + (rec ? "\n\nOr record to the phone only, without streaming." : ""));
+            if (rec) b.setNeutralButton("Record only", (d, w) -> goLive(solo));
+        } else {
+            StringBuilder ok = new StringBuilder();
+            for (int i = 0; i < act.size(); i++) ok.append(i > 0 ? ", " : "").append(act.get(i).preset.name);
+            b.setTitle("No stream key yet for " + names).setMessage("These are turned on but have no stream key, so they won't get the stream: "
+                    + names + ".\n\nReady: " + ok + ".").setNeutralButton("Go live to " + ok, (d, w) -> goLive(solo));
+        }
+        if (!missing.isEmpty()) { StudioDestinations.Preset first = missing.get(0).preset; b.setPositiveButton("Connect " + LiveConnect.shortName(first), (d, w) -> connect.connect(first)); }
+        b.setNegativeButton("Cancel", null).show();
+        return false;
     }
 
     private void goLive(boolean solo) {
@@ -332,6 +364,7 @@ final class LiveStudio implements LiveChat.Listener {
         LiveConversation.voiceTap = null;
         LiveConversation.micTap = null;
         ListenService.hold(a, "studio", false);
+        autoLive.stopAll();
         mixer.cut();
         if (stream != null) {
             for (int i = 0; i < liveDests.size(); i++) try { stream.stopStream(MultiType.RTMP, i); } catch (Exception ignored) { }
@@ -967,7 +1000,13 @@ final class LiveStudio implements LiveChat.Listener {
                 : "No destination connected yet. Tap Connect below.";
         StringBuilder b = new StringBuilder("Streams to: ");
         for (int i = 0; i < act.size(); i++) b.append(i > 0 ? ", " : "").append(act.get(i).preset.name);
-        return b.append(video.disclosure ? "  \u00B7 AI label on" : "  \u00B7 AI label OFF").toString();
+        List<StudioDestinations.Dest> missing = onWithoutKey();
+        if (!missing.isEmpty()) {
+            b.append("  \u00B7 no key yet: ");
+            for (int i = 0; i < missing.size(); i++) b.append(i > 0 ? ", " : "").append(missing.get(i).preset.name);
+        }
+        b.append(video.disclosure ? "  \u00B7 AI label on" : "  \u00B7 AI label OFF");
+        return b.append("\nStart from this Go Live, not the Facebook / YouTube / TikTok app: CallVars sends the stream and presses Go live on each page for you.").toString();
     }
 
     private void buildControls(LinearLayout form) {
@@ -1072,6 +1111,9 @@ final class LiveStudio implements LiveChat.Listener {
                 + "Sign in once per platform (it's remembered); CallVars finds the key, fills in the server and moves on by itself. "
                 + "Keys are stored encrypted on this phone and never shown in full. If a platform doesn't give your account a stream key, "
                 + "no third-party app can stream to it. Tip: to reach more places, stream once to Restream.io (Custom RTMP) and let it relay.");
+        Ui.note(form, "Going live: always start from CallVars' Go Live at the top, never the platform's own app or its Go live with a webcam "
+                + "(that streams the phone camera without CallVars). Once CallVars' stream reaches Facebook, YouTube, Instagram, X or TikTok, "
+                + "CallVars presses Go live on that page for you; Twitch and Kick go live on the stream alone. If a page needs your tap, CallVars opens it.");
         form.addView(Ui.buttonRow(a, Ui.pill(a, "\uD83D\uDD17 Link all", 0xFF2D7FF9, v -> connect.linkAll())));
         destBox = new LinearLayout(a);
         destBox.setOrientation(LinearLayout.VERTICAL);
@@ -1181,7 +1223,8 @@ final class LiveStudio implements LiveChat.Listener {
             on.setTextSize(16);
             on.setTextColor(0xFF222222);
             on.setOnCheckedChangeListener((b, c) -> {
-                if (c && !d.ready()) { b.setChecked(false); connect.connect(d.preset); return; }
+                // 4.4.12: stays on (so Go Live can name it if no key arrives) and opens Connect to fetch the key.
+                if (c && !d.ready()) { d.enabled = true; dests.save(d); refreshButtons(); connect.connect(d.preset); return; }
                 if (c && dests.active().size() >= StudioDestinations.MAX_AT_ONCE) { b.setChecked(false); toast("Up to 3 destinations at once. Use Restream.io as a relay for more."); return; }
                 d.enabled = c;
                 if (!dests.save(d)) toast("Couldn't save that change: secure storage error (" + SecureStore.health() + ").");
@@ -1199,7 +1242,7 @@ final class LiveStudio implements LiveChat.Listener {
             boolean keyOnly = !d.ready() && d.key != null && !d.key.trim().isEmpty();
             String stText = d.ready() ? "Connected \u2713 " + d.maskedKey()
                     : keyOnly ? "Key saved " + d.maskedKey() + ", needs its Server URL: tap Connect and copy the Server URL"
-                    : "Not connected";
+                    : d.enabled ? "On, but no stream key yet: tap Connect" : "Not connected";
             TextView st = Ui.label(a, stText, 12, d.ready() ? 0xFF1E8E3E : keyOnly ? 0xFFB26B00 : 0xFFD70015);
             sub.addView(st, new LinearLayout.LayoutParams(0, -2, 1f));
             TextView manual = Ui.label(a, "Paste key manually", 12, 0xFF2D7FF9);
@@ -1303,6 +1346,7 @@ final class LiveStudio implements LiveChat.Listener {
     void release() {
         if (isLive()) stopLive("app closed");
         chat.stopAll();
+        autoLive.stopAll();
         connect.release();
         releaseMedia();
         camera.release();

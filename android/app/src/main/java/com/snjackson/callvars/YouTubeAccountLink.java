@@ -91,6 +91,24 @@ final class YouTubeAccountLink {
         }
     }
 
+    interface TokenCallback { void token(String accessToken); }
+
+    /**
+     * 4.4.12 auto go-live: a youtube-scope token only when Google hands it over with no sheet (he already granted it, e.g.
+     * when CallVars created his stream key). Never shows a consent screen mid-stream; null means "use the page instead".
+     */
+    void silentManageToken(TokenCallback cb) {
+        try {
+            AuthorizationRequest req = AuthorizationRequest.builder()
+                    .setRequestedScopes(Collections.singletonList(new Scope(SCOPE_MANAGE))).build();
+            Identity.getAuthorizationClient(a).authorize(req)
+                    .addOnSuccessListener(r -> cb.token(r.hasResolution() ? null : r.getAccessToken()))
+                    .addOnFailureListener(e -> cb.token(null));
+        } catch (Throwable e) {
+            cb.token(null);
+        }
+    }
+
     /** From Activity.onActivityResult. Returns true when it was ours. */
     boolean onResult(int request, int result, Intent data) {
         if (request != REQ) return false;
@@ -173,7 +191,7 @@ final class YouTubeAccountLink {
         return any;
     }
 
-    private static final class Http { int code; String body = ""; }
+    static final class Http { int code; String body = ""; }
 
     private static Http listStreams(String token) throws Exception {
         return call("GET", "https://www.googleapis.com/youtube/v3/liveStreams?part=cdn,snippet,contentDetails&mine=true&maxResults=50", token, null);
@@ -187,7 +205,7 @@ final class YouTubeAccountLink {
         return call("POST", "https://www.googleapis.com/youtube/v3/liveStreams?part=snippet,cdn,contentDetails", token, body.toString());
     }
 
-    private static Http call(String method, String url, String token, String json) throws Exception {
+    static Http call(String method, String url, String token, String json) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         try {
             c.setRequestMethod(method);

@@ -204,8 +204,14 @@ final class LiveConnect {
 
     private static final Pattern YT = Pattern.compile("^[a-z0-9]{4}(-[a-z0-9]{4}){3,4}$", Pattern.CASE_INSENSITIVE);
     private static final Pattern TWITCH = Pattern.compile("^live_[0-9]+_[A-Za-z0-9]{16,}$");
-    private static final Pattern FB = Pattern.compile("^FB-[A-Za-z0-9_\\-?&=.]{16,}$");
-    private static final Pattern GENERIC = Pattern.compile("^[A-Za-z0-9_\\-?&=.:]{16,200}$");
+    /**
+     * 4.4.12: Facebook (and Instagram, same Meta ingest) keys come in two shapes: the current FB-<video id>-0-<token> (persistent
+     * and per-live) and the older <video id>?s_bl=1&s_psm=1&...&a=<token>. 4.4.6-4.4.11 only took the first, and Java threw
+     * the second away even when the site's own Copy button handed it over, so those accounts never filled in.
+     */
+    private static final Pattern FB = Pattern.compile("^(FB-[0-9]{6,}-[0-9]+-[A-Za-z0-9_\\-]{8,}|FB-[A-Za-z0-9_\\-?&=.%]{16,}|[0-9]{6,}\\?[A-Za-z0-9_\\-?&=.%]{12,})$");
+    private static final Pattern KICK = Pattern.compile("^sk_[A-Za-z0-9_\\-]{8,}$");
+    private static final Pattern GENERIC = Pattern.compile("^[A-Za-z0-9_\\-?&=.:%]{16,200}$");
     private static final Pattern SERVER = Pattern.compile("^rtmps?://[^\\s]+$", Pattern.CASE_INSENSITIVE);
 
     /** strict = the platform's own key shape (auto-capture); otherwise the generic shape is accepted too (user confirms). */
@@ -218,7 +224,9 @@ final class LiveConnect {
         switch (id) {
             case "youtube": return YT.matcher(v).matches() || (!strict && GENERIC.matcher(v).matches() && v.contains("-"));
             case "twitch": return TWITCH.matcher(v).matches();
-            case "facebook": return FB.matcher(v).matches();
+            case "facebook": return FB.matcher(v).matches() || (!strict && GENERIC.matcher(v).matches() && hasMixedChars(v));
+            case "instagram": return FB.matcher(v).matches() || (GENERIC.matcher(v).matches() && hasMixedChars(v));
+            case "kick": return KICK.matcher(v).matches() || (!strict && GENERIC.matcher(v).matches() && hasMixedChars(v));
             default: return GENERIC.matcher(v).matches() && hasMixedChars(v);
         }
     }
@@ -446,8 +454,10 @@ final class LiveConnect {
         web.getSettings().setUserAgentString(DESKTOP_UA);
         web.loadUrl(keyPage(p));
         if (!dlg.isShowing()) dlg.show();
+        reportedMiss = false;
+        lastReport = "";
         main.removeCallbacks(reinject);
-        main.postDelayed(reinject, 2000);
+        main.postDelayed(reinject, 1000);
         MicDoctor.log("Live connect: opened " + p.name + " desktop key page");
     }
 
@@ -497,6 +507,7 @@ final class LiveConnect {
         cm.setAcceptCookie(true);   // cookies persist across launches: each platform is a one-time sign-in
         cm.setAcceptThirdPartyCookies(w, true);
         w.addJavascriptInterface(new Bridge(), "CVLive");
+        captureJs(a);
         w.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 return route(v, r.getUrl(), r.getMethod());
@@ -509,10 +520,14 @@ final class LiveConnect {
                 currentHost = hostOf(url);
                 checkGoogleRejected(url);
             }
+            @Override public void onPageCommitVisible(WebView v, String url) {
+                currentHost = hostOf(url);
+                injectCapture(v);   // 4.4.12: as soon as the new page is visible, not only after every subresource loaded
+            }
             @Override public void onPageFinished(WebView v, String url) {
                 currentHost = hostOf(url);
                 v.evaluateJavascript(CLEAN_JS, null);
-                v.evaluateJavascript(CAPTURE_JS, null);
+                injectCapture(v);
                 CookieManager.getInstance().flush();
                 onPageSettled(v, url);
             }
@@ -544,6 +559,7 @@ final class LiveConnect {
         done = true;
         main.removeCallbacks(reinject);
         clearPending();
+        recordCaptureMiss(p, "skipped");
         linkDone(p, skipReason(p));
     }
 
@@ -748,7 +764,7 @@ final class LiveConnect {
             case "tiktok": return "Looking for the TikTok key\u2026 TikTok only shows one after you set a title and tap Save & Go LIVE on this page (you're not live yet), and only to accounts with LIVE Producer access.";
             case "instagram": return "Looking for the Instagram key\u2026 If none shows, tap Create > Live video on this page; the key appears there for accounts allowed to go live from software.";
             case "x": return "Looking for the X key\u2026 If none shows, create an RTMP source on this page; X needs Premium for streaming software.";
-            case "facebook": return "Looking for the Facebook key\u2026 If asked, pick Streaming software on this page.";
+            case "facebook": return "Looking for the Facebook key\u2026 CallVars picks Streaming software on this page by itself. Later, start the stream from CallVars' Go Live, not Facebook's.";
             default: return "Looking for the " + p.name + " stream key\u2026 If it doesn't show up by itself, tap Copy next to it on this page.";
         }
     }
@@ -762,10 +778,18 @@ final class LiveConnect {
         @Override public void run() {
             WebView w = web;
             if (w == null || done) return;
-            w.evaluateJavascript(CAPTURE_JS, null);
+            injectCapture(w);
             String u = w.getUrl();
             if (u != null && !isLoginUrl(u) && current != null && hostAllowed(current.id, hostOf(u))) onPageSettledSpa(w, u);
-            main.postDelayed(this, 2000);
+            long age = System.currentTimeMillis() - platformStarted;
+            // 4.4.12: every second for the first minute on the key page, then every 2 s. At the one-minute mark with no key,
+            // the capture report is written for diagnostics and the hint says what to tap.
+            if (age > 60_000 && !reportedMiss && current != null && u != null && !isLoginUrl(u)) {
+                reportedMiss = true;
+                recordCaptureMiss(current, "no key after 60 s on the page");
+                setHint("Still looking for the " + current.name + " key\u2026 Tap Copy (or Show) next to the stream key on this page and CallVars takes it.", 0xFFB26B00);
+            }
+            main.postDelayed(this, age < 60_000 ? 1000 : 2000);
         }
     };
 
@@ -776,6 +800,7 @@ final class LiveConnect {
 
     private void closeWindow(boolean checkClipboardAfter) {
         main.removeCallbacks(reinject);
+        if (!done && current != null && capturedKey.isEmpty() && !lastReport.isEmpty() && !reportedMiss) recordCaptureMiss(current, "window closed");
         WebView w = web;
         Dialog d = dlg;
         web = null;
@@ -805,6 +830,13 @@ final class LiveConnect {
             if (value == null || !hostAllowed(id, host)) return;
             String v = value.trim();
             main.post(() -> onFound(id, kind == null ? "" : kind, v));
+        }
+
+        /** 4.4.12: counts from the page scan (never a value), kept for the capture report. */
+        @JavascriptInterface
+        public void report(String json) {
+            if (json == null || json.length() > 2000) return;
+            main.post(() -> lastReport = sanitizeReport(json));
         }
     }
 
@@ -1061,15 +1093,99 @@ final class LiveConnect {
             return;
         }
         wipeClipboard(key);
-        main.postDelayed(() -> wipeClipboard(key), 1500);   // the site's own Copy can land a moment after the hook fired
+        main.postDelayed(() -> wipeClipboard(key), 1500);
+        try { plain().edit().remove("live_capture_report_" + p.id).apply(); } catch (Exception ignored) { }   // the site's own Copy can land a moment after the hook fired
         clearPending();
         current = null;
         currentId = "";
         MicDoctor.log("Live connect: " + p.name + " connected" + (enable ? "" : " (not turned on: 3 already on)"));
-        Toast.makeText(a, p.name + " linked \u2713 " + mask(key)
+        Toast.makeText(a, shortName(p) + " linked \u2713 " + mask(key)
                 + (enable ? "" : ". 3 destinations are already on; turn one off to use this one."), Toast.LENGTH_LONG).show();
         listener.onConnected(d, enable);
         if (linking) linkDone(p, R_LINKED + (enable ? "" : " (not turned on: 3 already on)"));
+    }
+
+    static String shortName(StudioDestinations.Preset p) {
+        switch (p.id) {
+            case "facebook": return "Facebook";
+            case "instagram": return "Instagram";
+            case "tiktok": return "TikTok";
+            default: return p.name;
+        }
+    }
+
+    // ===================================================================== 4.4.12 capture script + capture report
+
+    private static volatile String captureJs;
+    private boolean reportedMiss;
+    /** Latest page-scan counts (no values) for the current platform. */
+    private String lastReport = "";
+
+    /** The capture script lives in assets/live_capture.js (readable, testable); read once. */
+    static String captureJs(Context c) {
+        String js = captureJs;
+        if (js != null) return js;
+        try (java.io.InputStream in = c.getAssets().open("live_capture.js")) {
+            js = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            js = CAPTURE_JS;   // the 4.4.10 scan as a fallback
+            MicDoctor.log("Live connect: capture script asset missing, using the built-in scan");
+        }
+        captureJs = js;
+        return js;
+    }
+
+    private void injectCapture(WebView v) {
+        String id = currentId;
+        if (v == null || id.isEmpty()) return;
+        v.evaluateJavascript("window.__cvPid='" + id.replaceAll("[^a-z]", "") + "';" + captureJs(a), null);
+    }
+
+    /** Keeps only known counter names with integer values: the report can never carry a key. */
+    static String sanitizeReport(String json) {
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(json);
+            StringBuilder b = new StringBuilder();
+            for (String k : new String[]{"inputs", "password", "labelled", "masked", "iframes", "crossFrames", "shadowRoots", "toggles",
+                    "fbSoftware", "fbPersistent", "textHits", "sent", "hooks"}) {
+                if (!o.has(k)) continue;
+                b.append(b.length() > 0 ? " " : "").append(k).append('=').append(Math.max(0, Math.min(99999, o.optInt(k, 0))));
+            }
+            return b.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /**
+     * Saved (no key values) when a page gave no key: which detectors ran, field counts, iframe / shadow presence and the page
+     * host + path (no query). app_diagnostics includes it, so CallVars' chat can explain why a platform didn't fill in.
+     */
+    private void recordCaptureMiss(StudioDestinations.Preset p, String why) {
+        try {
+            String url = web != null && web.getUrl() != null ? web.getUrl() : "";
+            Uri u = Uri.parse(url);
+            String where = (u.getHost() == null ? "?" : u.getHost()) + (u.getPath() == null ? "" : u.getPath());
+            if (where.length() > 120) where = where.substring(0, 120);
+            String line = new java.text.SimpleDateFormat("MM-dd HH:mm", Locale.US).format(new java.util.Date()) + " " + p.name + ": " + why
+                    + " @ " + MicDoctor.redact(where) + (isLoginUrl(url) ? " (sign-in page)" : "")
+                    + " · detectors: input-scan, shadow-roots, same-origin-iframes, show-toggles, text-scan, copy-hooks"
+                    + ("facebook".equals(p.id) ? ", fb-streaming-software, fb-persistent-key" : "")
+                    + " · " + (lastReport.isEmpty() ? "scan never reported (script didn't run on this page)" : lastReport);
+            plain().edit().putString("live_capture_report_" + p.id, line).apply();
+            MicDoctor.log("Live connect capture report: " + line);
+        } catch (Exception ignored) { }
+    }
+
+    /** All saved capture reports, for app_diagnostics. */
+    static String captureReports(Context c) {
+        StringBuilder b = new StringBuilder();
+        SharedPreferences sp = c.getSharedPreferences("callvars", Context.MODE_PRIVATE);
+        for (StudioDestinations.Preset p : StudioDestinations.PRESETS) {
+            String l = sp.getString("live_capture_report_" + p.id, "");
+            if (!l.isEmpty()) b.append("  ").append(l).append('\n');
+        }
+        return b.length() == 0 ? "" : "Live Studio key capture (pages that gave no key):\n" + b;
     }
 
     // ===================================================================== manual
