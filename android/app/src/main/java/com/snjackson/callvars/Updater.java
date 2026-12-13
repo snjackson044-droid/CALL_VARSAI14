@@ -108,7 +108,13 @@ final class Updater {
     @SuppressWarnings("deprecation")
     private void start(AppUpdateInfo info) {
         try {
-            if (info.isUpdateTypeAllowed(AppUpdateType.FLEXIBLE)) {
+            // 4.4.9: an update marked high priority on Play (inAppUpdatePriority 4-5), or one ignored for a week, installs
+            // immediately; everything else downloads in the background (flexible) and asks to restart.
+            boolean urgent = info.updatePriority() >= 4
+                    || (info.clientVersionStalenessDays() != null && info.clientVersionStalenessDays() >= 7 && info.updatePriority() >= 3);
+            if (urgent && info.isUpdateTypeAllowed(AppUpdateType.IMMEDIATE)) {
+                manager.startUpdateFlowForResult(info, a, AppUpdateOptions.defaultOptions(AppUpdateType.IMMEDIATE), REQUEST);
+            } else if (info.isUpdateTypeAllowed(AppUpdateType.FLEXIBLE)) {
                 if (listener == null) {
                     listener = state -> {
                         if (state.installStatus() == InstallStatus.DOWNLOADED) offerRestart();

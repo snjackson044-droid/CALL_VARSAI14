@@ -75,6 +75,9 @@ final class Tools {
     /** The 3.6 features (screen sharing, remote, media, apps, ...): extra tools and approval notes. */
     Features features;
 
+    Context context() { return ctx; }
+    SharedPreferences prefs() { return prefs; }
+
     Tools(Context ctx, SharedPreferences prefs, CodeSink codeSink) {
         this.ctx = ctx;
         this.prefs = prefs;
@@ -103,7 +106,9 @@ final class Tools {
                 + "working mic source and order, audio mode / speaker / mic mute / call volume, Bluetooth route, speech recognizers, "
                 + "always-listening state, AI provider and models, and the recent redacted event log (mic, recognizer and AI errors). "
                 + "Use it before troubleshooting anything about this app, calls, the mic, voice, keys or connections.", props(), (String[]) null));
-        t.put(fn("ask_ai", "Ask another AI for a second opinion or help: chatgpt (OpenAI) or gemini (Google). Say whose answer it is.",
+        t.put(fn("ask_ai", "Ask another AI for a second opinion or help: chatgpt (OpenAI) or gemini (Google). Say whose answer it is. "
+                        + "Never use it for the user's own GitHub, email, calendar or this app: the other AI has no access to them and "
+                        + "will only say it can't help. Use your own tools for those.",
                 props("which", str("chatgpt or gemini"), "question", str("The full question, with any context it needs")),
                 "which", "question"));
         t.put(fn("show_image", "Show a picture from the workspace (like media/photo.jpg or images/x.png) on screen again.",
@@ -137,13 +142,36 @@ final class Tools {
                 props("to", str("Recipient address"), "subject", str("Subject"), "body", str("Body text"),
                         "confirmed", bool("True only after the user said yes")),
                 "to", "subject", "body", "confirmed"));
-        t.put(fn("github", "Work with the user's GitHub. Actions: list_repos, list_issues, create_issue, list_pulls, read_file, write_file. "
-                        + "For create_issue and write_file, say what you'll do and get a yes first, then call with confirmed=true.",
-                props("action", str("list_repos, list_issues, create_issue, list_pulls, read_file, write_file"),
-                        "repo", str("Repo name or owner/name"), "path", str("File path for read_file or write_file"),
-                        "branch", str("Branch, optional"), "title", str("Issue title"), "body", str("Issue body"),
+        // 4.4.9: always declared (token or not); git / repo / commit / push words named so the model maps them here.
+        t.put(fn("github", "Git and GitHub: see and work on the user's GitHub repositories (\"the repo on git\", code, commits, "
+                        + "branches, issues, pull requests, pushing changes). Use it whenever the user mentions git, GitHub, a repo, "
+                        + "commits, pushing or their code; never say you can't access GitHub. Read actions: list_repos, read_repo_tree, "
+                        + "read_file, list_commits, list_issues, list_pulls. Write actions: create_issue, write_file (one file, one commit), "
+                        + "commit_files (several files in one commit, i.e. a push): say exactly what you'll do (repo, branch, files, "
+                        + "message) and get a yes first, then call with confirmed=true. If no token is saved it tells you what the user "
+                        + "must set up; pass that on.",
+                props("action", str("list_repos, read_repo_tree, read_file, list_commits, list_issues, list_pulls, create_issue, write_file, commit_files"),
+                        "repo", str("Repo name or owner/name"), "path", str("File path for read_file or write_file; folder to list for read_repo_tree"),
+                        "branch", str("Branch, optional (default branch when empty)"), "title", str("Issue title"), "body", str("Issue body"),
                         "content", str("Full file content for write_file"), "message", str("Commit message"),
+                        "count", num("How many commits for list_commits, up to 30"),
+                        "files", new JSONObject().put("type", "array").put("description", "For commit_files: the files to create or replace")
+                                .put("items", new JSONObject().put("type", "object").put("properties", props(
+                                        "path", str("Path in the repo"), "content", str("The complete new file content")))
+                                        .put("required", new JSONArray().put("path").put("content"))),
                         "confirmed", bool("True only after the user said yes")),
+                "action"));
+        // 4.4.9: what changed in each version (bundled changelog) and his own code.
+        t.put(fn("whats_new", "What changed in this app (you) by version, from the bundled changelog. Use for \"what's new\", "
+                        + "\"what did you get\", \"what changed in 4.4.x\".",
+                props("version", str("A version like 4.4.8, or empty for the newest few")), (String[]) null));
+        t.put(fn("self_code", "Your own source code (CallVars, repo " + SelfCode.REPO + "). Read-only. Actions: map (the code map: every "
+                        + "class with its purpose, key methods, settings and repo path; add query to filter), find (classes matching "
+                        + "query), read (the real source of a class or file from GitHub; optional from_line/lines). Use it to explain how "
+                        + "you work, debug yourself and draft patches. To change code, show the patch and, after the user's yes, commit it "
+                        + "with github commit_files / write_file (or propose_self_change when set up).",
+                props("action", str("map, find or read"), "query", str("Class name, file, feature or setting to look for"),
+                        "from_line", num("First line for read, optional"), "lines", num("How many lines for read, optional (default 250)")),
                 "action"));
         t.put(fn("remember", "Save a lasting fact about the user so you know it in future calls.",
                 props("fact", str("One short sentence, like: The user likes short, direct answers")), "fact"));
@@ -209,6 +237,8 @@ final class Tools {
                 case "list_emails": return listEmails(a.optInt("count", 5), a.optBoolean("unread_only", false), a.optString("search", ""));
                 case "send_email": return sendEmail(a);
                 case "github": return github(a);
+                case "whats_new": return SelfKnowledge.whatsNewText(ctx, a.optString("version", ""), 3);
+                case "self_code": return SelfCode.run(ctx, this, a);
                 case "call_vars_solve": return solve(a);
                 case "remember": return brain == null ? "No memory." : brain.remember(a.optString("fact"));
                 case "forget": return brain == null ? "No memory." : brain.forget(a.optString("text"));
@@ -559,9 +589,10 @@ final class Tools {
 
     private String gh(String method, String path, JSONObject body, String accept) throws Exception {
         String token = Secrets.get(ctx, Secrets.GITHUB_TOKEN).trim();
-        if (token.isEmpty()) throw new Exception("GitHub isn't set up. Tell the user to add a GitHub token in Settings.");
+        if (token.isEmpty()) throw new GitHubSetupException();
         HttpURLConnection c = (HttpURLConnection) new URL("https://api.github.com" + path).openConnection();
-        c.setRequestMethod(method);
+        // 4.4.9: GitHub's REST API takes POST wherever it takes PATCH; HttpURLConnection may refuse PATCH.
+        c.setRequestMethod("PATCH".equals(method) ? "POST" : method);
         c.setConnectTimeout(15000);
         c.setReadTimeout(30000);
         c.setRequestProperty("Authorization", "Bearer " + token);
@@ -575,6 +606,40 @@ final class Tools {
         return read(c);
     }
 
+    /** 4.4.9: no token saved. */
+    static final class GitHubSetupException extends Exception {
+        GitHubSetupException() { super("no GitHub token"); }
+    }
+
+    static final String GITHUB_SETUP = "No GitHub token is saved yet, so I can't reach the repos until one is added. Tell the user "
+            + "plainly (don't say you have no access to GitHub): \"I can see and work on your GitHub repos once you add a GitHub token "
+            + "in Settings → GitHub token.\" How to make one: on github.com open Settings → Developer settings → Personal access "
+            + "tokens → Fine-grained tokens → Generate new token; pick the repository (or all repositories), under Repository "
+            + "permissions set Contents to Read and write (add Issues and Pull requests Read and write to file issues), generate it, "
+            + "copy it and paste it into Settings → GitHub token in this app.";
+
+    /** 4.4.9: what a GitHub error really means, instead of a generic error. */
+    static String githubError(Exception e, String repo) {
+        if (e instanceof GitHubSetupException) return GITHUB_SETUP;
+        String m = String.valueOf(e.getMessage());
+        String r = repo == null || repo.isEmpty() ? "that repo" : repo;
+        if (m.startsWith("HTTP 401"))
+            return "GitHub refused the saved token (401: bad or expired token). Tell the user to make a new fine-grained token "
+                    + "(github.com Settings → Developer settings → Personal access tokens → Fine-grained) and paste it into Settings → GitHub token.";
+        if (m.startsWith("HTTP 403")) {
+            if (m.toLowerCase(Locale.ROOT).contains("rate limit"))
+                return "GitHub's rate limit was hit (403). Try again in a few minutes.";
+            return "GitHub said the token has no access to " + r + " for this (403). Tell the user to edit the token on github.com "
+                    + "(Fine-grained tokens) so it includes " + r + " with Contents: Read and write (and Issues / Pull requests for those).";
+        }
+        if (m.startsWith("HTTP 404"))
+            return "GitHub says " + r + " (or that file / branch) wasn't found (404). Check the owner/name and path, or the token "
+                    + "can't see this private repo; use list_repos to see what it can reach.";
+        if (m.startsWith("HTTP 409")) return "GitHub says the repo is empty or the branch moved (409). " + m;
+        if (m.startsWith("HTTP 422")) return "GitHub rejected the request (422): " + m;
+        return "GitHub error: " + m;
+    }
+
     private String repoPath(String repo) throws Exception {
         if (repo == null || repo.isEmpty()) throw new Exception("Which repo?");
         if (repo.contains("/")) return repo;
@@ -582,7 +647,30 @@ final class Tools {
         return githubLogin + "/" + repo;
     }
 
-    private String github(JSONObject a) throws Exception {
+    private String github(JSONObject a) {
+        try {
+            return githubAction(a);
+        } catch (Exception e) {
+            return githubError(e, a.optString("repo", ""));
+        }
+    }
+
+    /** "path" in a URL, each segment encoded. */
+    private static String encPath(String path) throws Exception {
+        StringBuilder sb = new StringBuilder();
+        for (String seg : path.replaceFirst("^/+", "").split("/")) {
+            if (seg.isEmpty()) continue;
+            if (sb.length() > 0) sb.append('/');
+            sb.append(URLEncoder.encode(seg, "UTF-8").replace("+", "%20"));
+        }
+        return sb.toString();
+    }
+
+    private String defaultBranch(String rp) throws Exception {
+        return new JSONObject(gh("GET", "/repos/" + rp, null)).optString("default_branch", "main");
+    }
+
+    private String githubAction(JSONObject a) throws Exception {
         String action = a.optString("action");
         String branch = a.optString("branch", "");
         switch (action) {
@@ -638,6 +726,86 @@ final class Tools {
                 if (!branch.isEmpty()) body.put("branch", branch);
                 JSONObject o = new JSONObject(gh("PUT", "/repos/" + rp + "/contents/" + path, body));
                 return "Committed " + path + " to " + rp + ": " + o.getJSONObject("commit").optString("html_url");
+            }
+            case "list_commits": {
+                String rp = repoPath(a.optString("repo"));
+                int n = Math.max(1, Math.min(30, a.optInt("count", 10)));
+                String q = "?per_page=" + n + (branch.isEmpty() ? "" : "&sha=" + URLEncoder.encode(branch, "UTF-8"))
+                        + (a.optString("path").isEmpty() ? "" : "&path=" + URLEncoder.encode(a.optString("path"), "UTF-8"));
+                JSONArray r = new JSONArray(gh("GET", "/repos/" + rp + "/commits" + q, null));
+                StringBuilder sb = new StringBuilder("Latest commits on " + rp + (branch.isEmpty() ? "" : " (" + branch + ")") + ":\n");
+                for (int i = 0; i < r.length(); i++) {
+                    JSONObject o = r.getJSONObject(i), cm = o.optJSONObject("commit");
+                    String msg = cm == null ? "" : cm.optString("message").split("\n")[0];
+                    JSONObject au = cm == null ? null : cm.optJSONObject("author");
+                    sb.append("- ").append(o.optString("sha").substring(0, Math.min(7, o.optString("sha").length()))).append(' ').append(msg)
+                      .append(au == null ? "" : " | " + au.optString("name") + ", " + au.optString("date")).append('\n');
+                }
+                return r.length() == 0 ? "No commits found." : sb.toString();
+            }
+            case "read_repo_tree": {
+                String rp = repoPath(a.optString("repo"));
+                String ref = branch.isEmpty() ? defaultBranch(rp) : branch;
+                JSONObject o = new JSONObject(gh("GET", "/repos/" + rp + "/git/trees/" + URLEncoder.encode(ref, "UTF-8") + "?recursive=1", null));
+                JSONArray tree = o.optJSONArray("tree");
+                String under = a.optString("path", "").replaceFirst("^/+", "").replaceAll("/+$", "");
+                StringBuilder sb = new StringBuilder("Files in " + rp + " (" + ref + ")" + (under.isEmpty() ? "" : " under " + under) + ":\n");
+                int shown = 0, total = 0;
+                for (int i = 0; tree != null && i < tree.length(); i++) {
+                    JSONObject e = tree.getJSONObject(i);
+                    String p = e.optString("path");
+                    if (!under.isEmpty() && !p.startsWith(under + "/")) continue;
+                    total++;
+                    if (shown >= 400) continue;
+                    sb.append(p).append("tree".equals(e.optString("type")) ? "/" : "").append('\n');
+                    shown++;
+                }
+                if (total > shown) sb.append("... and ").append(total - shown).append(" more (give a folder in path to narrow it)\n");
+                if (o.optBoolean("truncated")) sb.append("(GitHub truncated this very large tree)\n");
+                return sb.toString();
+            }
+            case "commit_files": {
+                JSONArray files = a.optJSONArray("files");
+                if (files == null && a.optString("files", "").trim().startsWith("[")) files = new JSONArray(a.optString("files"));   // Gemini may send JSON text
+                if (files == null || files.length() == 0) return "Give the files (path and full content) to commit.";
+                if (files.length() > 20) return "Keep one commit to 20 files or fewer.";
+                for (int i = 0; i < files.length(); i++) {
+                    String p = files.getJSONObject(i).optString("path", "").replaceFirst("^/+", "");
+                    if (p.isEmpty() || p.contains("..")) return "Bad file path: " + p;
+                    if (p.startsWith(".github/workflows/") || p.endsWith(".keystore") || p.endsWith(".jks"))
+                        return "I won't commit workflows or keystores; leave " + p + " out.";
+                }
+                if (!approved(a, "github"))
+                    return "Not committed. Tell the user the repo, branch, each file and the commit message, and get a yes first.";
+                String rp = repoPath(a.optString("repo"));
+                String ref = branch.isEmpty() ? defaultBranch(rp) : branch;
+                String head;
+                boolean newBranch = false;
+                try {
+                    head = new JSONObject(gh("GET", "/repos/" + rp + "/git/ref/heads/" + encPath(ref), null)).getJSONObject("object").getString("sha");
+                } catch (Exception e) {
+                    if (!String.valueOf(e.getMessage()).startsWith("HTTP 404") || branch.isEmpty()) throw e;
+                    // A new branch (e.g. fix/short-name for a self-fix): start it from the default branch.
+                    String base = defaultBranch(rp);
+                    head = new JSONObject(gh("GET", "/repos/" + rp + "/git/ref/heads/" + encPath(base), null)).getJSONObject("object").getString("sha");
+                    gh("POST", "/repos/" + rp + "/git/refs", new JSONObject().put("ref", "refs/heads/" + ref).put("sha", head));
+                    newBranch = true;
+                }
+                String baseTree = new JSONObject(gh("GET", "/repos/" + rp + "/git/commits/" + head, null)).getJSONObject("tree").getString("sha");
+                JSONArray entries = new JSONArray();
+                for (int i = 0; i < files.length(); i++) {
+                    JSONObject f = files.getJSONObject(i);
+                    entries.put(new JSONObject().put("path", f.getString("path").replaceFirst("^/+", "")).put("mode", "100644")
+                            .put("type", "blob").put("content", f.optString("content", "")));
+                }
+                String tree = new JSONObject(gh("POST", "/repos/" + rp + "/git/trees",
+                        new JSONObject().put("base_tree", baseTree).put("tree", entries))).getString("sha");
+                JSONObject commit = new JSONObject(gh("POST", "/repos/" + rp + "/git/commits", new JSONObject()
+                        .put("message", a.optString("message", "Update " + files.length() + " files from CallVars"))
+                        .put("tree", tree).put("parents", new JSONArray().put(head))));
+                gh("PATCH", "/repos/" + rp + "/git/refs/heads/" + encPath(ref), new JSONObject().put("sha", commit.getString("sha")).put("force", false));
+                return "Committed " + files.length() + " file(s) to " + rp + " on " + (newBranch ? "new branch " : "") + ref + " in one commit: " + commit.optString("html_url",
+                        "https://github.com/" + rp + "/commit/" + commit.getString("sha"));
             }
             default:
                 return "Unknown GitHub action " + action;

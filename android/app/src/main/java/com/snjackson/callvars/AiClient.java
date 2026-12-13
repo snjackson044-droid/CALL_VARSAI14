@@ -187,7 +187,8 @@ final class AiClient {
         if (offlineNow()) return askOffline(userText, onText);
         // 4.4.8: "latest / recent / news / research" questions on Gemini are answered with Google Search grounding and sources.
         // Any failure (older key, quota, network) falls through to the normal answer.
-        if (gemini() && onlineConfigured() && pendingImages.isEmpty() && pendingText.length() == 0 && needsSearch(userText)) {
+        if (gemini() && onlineConfigured() && pendingImages.isEmpty() && pendingText.length() == 0 && needsSearch(userText)
+                && !toolTopic(userText) && !toolTopic(recentUserText())) {   // 4.4.9: grounded turns have no tools
             try {
                 String grounded = groundedAnswer(userText);
                 if (grounded != null && !grounded.trim().isEmpty()) {
@@ -221,6 +222,9 @@ final class AiClient {
                 messages.put(msg("system", systemPrompt + " Right now it is " + now + "."
                         + localeNote()
                         + (tools != null ? tools.agencyNote() : "")
+                        + (tools != null ? SelfKnowledge.promptSection(tools) + SelfCode.promptSummary(tools.context())
+                                + RemoteBrain.promptSection(tools.context()) : "")   // 4.4.9: version, what's new, capabilities, code, brain file
+                        + TIME_NOTE
                         + (brain != null ? brain.promptSection() : "")
                         + (typedTurn ? TYPED_NOTE : ResponseSpeed.promptNote() + SPOKEN_STYLE + SPOKEN_NOTE)));
                 int from = Math.max(0, history.size() - 40);
@@ -312,7 +316,43 @@ final class AiClient {
     private static final java.util.regex.Pattern SEARCHY = java.util.regex.Pattern.compile("(?i)\\b(latest|newest|recent|recently|"
             + "news|headlines?|today|tonight|yesterday|this (week|month|year)|current(ly)?|right now|as of|update[sd]?|new research|"
             + "research|stud(y|ies)|paper|preprint|breakthrough|discovered|announced|released?|launch(ed)?|20[2-3][0-9]|"
-            + "who won|score|price of|stock|election|weather forecast)\\b");
+            + "who won|score|price of|stock|election|weather forecast|"
+            // 4.4.9: anything time-sensitive is searched live per question, never answered from memory
+            + "weather|forecast|temperature|rain(ing)?|snow(ing)?|prices?|cost(s)? (now|today)|how much is|exchange rate|crypto|"
+            + "bitcoin|stocks?|stock market|scores?|standings|game (last night|tonight)|"
+            + "breaking|trending|this weekend|open now|new (study|paper|model))\\b");
+
+    /** 4.4.9: time-sensitive facts come from a live search, not memory (OpenAI-compatible providers use web_search). */
+    static final String TIME_NOTE = " For anything time-sensitive (news, prices, research, scores, weather, schedules), get it live "
+            + "for this question (web_search, or get_weather for weather) and say how recent it is; never answer it from memory.";
+
+    /**
+     * 4.4.9: questions about the user's own repos, mail, calendar or this app need the function tools, which a Google Search
+     * grounded turn can't use. "What's the latest commit on my repo?" was grounded and answered with "I can't access GitHub".
+     */
+    private static final java.util.regex.Pattern TOOL_TOPIC = java.util.regex.Pattern.compile("(?i)\\b(git|github|gh|repos?|"
+            + "repository|repositories|commits?|committed|push(ed|ing)?|pull requests?|PRs?|branch(es)?|merge[ds]?|issues?|"
+            + "my code|source code|e-?mails?|inbox|auto-?reply|calendar|meetings?|my (account|files?|workspace)|"
+            + "call ?vars|this app|your (version|tools|features|code)|what('?s| is) new|what can you do|upgraded?|changelog|"
+            + "remind(er)?|timer|alarm|draw|picture|image|camera|screen|live ?stream|go live|my store|send|post)\\b");
+
+    /** 4.4.9: the message is about something a tool (GitHub, email, calendar, the app itself) answers. */
+    static boolean toolTopic(String text) { return text != null && TOOL_TOPIC.matcher(text).find(); }
+
+    /** The user's previous message (a follow-up like "and today?" keeps the topic of the one before). */
+    private String recentUserText() {
+        for (int i = history.size() - 1; i >= 0; i--) {
+            JSONObject h = history.get(i);
+            if ("user".equals(h.optString("role")) && h.opt("content") instanceof String) return h.optString("content");
+        }
+        return "";
+    }
+
+    /** 4.4.9: a line he said that wasn't a reply (the upgrade note on first open), kept so follow-ups make sense. */
+    synchronized void noteAssistant(String text) {
+        if (text == null || text.trim().isEmpty()) return;
+        try { history.add(msg("assistant", text)); } catch (Exception ignored) { }
+    }
 
     /** 4.4.8: a question whose answer depends on what is new (Google Search grounding helps). */
     static boolean needsSearch(String text) { return text != null && text.trim().length() > 8 && SEARCHY.matcher(text).find(); }
@@ -390,6 +430,7 @@ final class AiClient {
         String now = new java.text.SimpleDateFormat("EEEE, MMMM d, yyyy, h:mm a z", java.util.Locale.US).format(new java.util.Date())
                 + " (" + tz.getID() + ")";
         String sys = systemPrompt + " Right now it is " + now + "." + localeNote()
+                + (tools != null ? SelfKnowledge.promptSection(tools) + RemoteBrain.promptSection(tools.context()) : "")
                 + " Use Google Search to answer with current, accurate information, and say how recent the findings are."
                 + (typedTurn ? TYPED_NOTE : ResponseSpeed.promptNote() + SPOKEN_STYLE + SPOKEN_NOTE);
         JSONObject gen = new JSONObject().put("maxOutputTokens", typedTurn ? 32768 : 8192);

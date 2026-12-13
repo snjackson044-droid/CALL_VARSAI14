@@ -1,0 +1,28 @@
+{
+  "versions": [
+    {"version": "4.4.9", "date": "2026-12-13", "changes": [
+      "I always know about my GitHub tool: I can see your repos, read files and the file tree, list commits, file issues, and commit or push several files in one commit after your yes",
+      "Clear GitHub messages: no token yet, bad token (401), no access to that repo (403) or not found (404)",
+      "I know my own version, what's new, and a capability list generated from my real tools and your settings",
+      "I know my own code (a built-in code map) and can read my source on GitHub to explain, debug and draft fixes to myself",
+      "An updatable brain file in the repo (brain/brain.json) refreshes my knowledge every minute while the app is open, without an app update",
+      "Google Play updates install in the app (immediately for urgent ones), and I tell you what's new after an upgrade",
+      "Questions about repos, email and calendar always use my tools; news, prices, scores, research and weather use live Google Search"
+    ]},
+    {"version": "4.4.8", "date": "2026-12-13", "changes": [
+      "One male voice everywhere, and I never listen while I'm speaking",
+      "Empty, garbled or echoed turns are dropped quietly instead of 'I didn't catch that'",
+      "Deeper typed answers: the strongest Gemini model, long replies, Google Search grounding with sources, Markdown in chat bubbles",
+      "Expert troubleshooting that starts from the app's own diagnostics"
+    ]},
+    {"version": "4.4.7", "date": "2026-12-13", "changes": [
+      "Connect / Link for live-stream accounts through Chrome Custom Tabs with clipboard auto-capture",
+      "Public stream ingest servers built in (server field only for Custom); linking is remembered",
+      "Go Live permission fix, visible errors, and email auto-reply status fixes"
+    ]},
+    {"version": "4.4.6", "date": "2026-12-13", "changes": [
+      "One-tap Connect for live-stream keys (in-app sign-in and auto-capture; YouTube through a Custom Tab and the clipboard)",
+      "One-tap Go Live switch"
+    ]}
+  ]
+}

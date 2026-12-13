@@ -296,6 +296,12 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         status("Tap Call to start");
         learnGitHub(false);
         features.onStart();
+        // 4.4.9: after an update he says what's new (once, in chat; not spoken) from the bundled changelog.
+        root.postDelayed(() -> {
+            if (isFinishing()) return;
+            String up = SelfKnowledge.upgradeNoticeOnce(this, prefs);
+            if (up != null) { caption(prefs.getString("name", AppVoice.DEFAULT_NAME), up); ai.noteAssistant(up); }
+        }, 1500);
         // 3.7: the wake word starts a conversation here; launches from the assistant gesture or a notification.
         ListenService.wakeListener = wakeHook;
         if (ListenService.enabled(this)) ListenService.start(this);
@@ -1951,6 +1957,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
     protected void onPause() {
         super.onPause();
         resumed = false;
+        RemoteBrain.stopForeground();   // 4.4.9: no polling off screen
         self.stop();
         ListenService.hold(this, "inapp", false);   // 4.4.1: the in-app wake word stops when the app leaves the screen
     }
@@ -1959,6 +1966,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
     protected void onResume() {
         super.onResume();
         resumed = true;
+        RemoteBrain.startForeground(this);   // 4.4.9: brain file now, then every minute while on screen
         // 4.4.1: listen for "Hey Call Vars" while the app is on screen (Settings > Microphone can turn this off).
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED && ListenService.inAppWanted(this))
             ListenService.hold(this, "inapp", true);
