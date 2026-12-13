@@ -45,19 +45,19 @@ final class StudioDestinations {
 
     static final Preset[] PRESETS = {
             new Preset("tiktok", "TikTok LIVE", "",
-                    "On a computer, open TikTok LIVE Producer (livecenter.tiktok.com/producer), set a title, tap Save & Go LIVE, then copy the Server URL and Stream Key at the bottom.",
+                    "Open TikTok LIVE Producer (livecenter.tiktok.com/producer, Desktop site), set a title, then copy the Server URL, come back, and copy the Stream Key.",
                     "https://livecenter.tiktok.com/producer",
-                    "Only accounts TikTok gives stream-key access (LIVE access, usually 18+ with 1,000+ followers, plus RTMP access) see these fields. TikTok makes a new key for each LIVE, and keys expire after a few hours."),
-            new Preset("instagram", "Instagram Live", "",
-                    "On instagram.com in a computer browser: Create > Live video, pick a title and audience, then copy the Stream URL and Stream key (Live Producer).",
+                    "TikTok only shows a server and stream key to accounts it has given LIVE Producer (RTMP) access, usually 18+ with 1,000+ followers. Without that access the page has no key to link. TikTok also makes a new server and key for each LIVE (they expire after a few hours), so link it again before each TikTok live."),
+            new Preset("instagram", "Instagram Live", "rtmps://live-upload.instagram.com:443/rtmp/",
+                    "On instagram.com (Desktop site): Create > Live video, pick a title and audience, then tap Copy next to the Stream key.",
                     "https://www.instagram.com/",
-                    "Professional (creator or business) accounts only, and the key is shown on the web. Paste the exact Stream URL Instagram shows you; it can change."),
+                    "Instagram only shows a stream key to accounts it allows to go live from streaming software (often professional accounts), and it makes a NEW key for every live, so it has to be linked again before each Instagram live."),
             new Preset("facebook", "Facebook Live", "rtmps://live-api-s.facebook.com:443/rtmp/",
                     "Open Facebook Live Producer, choose Streaming software, and copy the Stream key (the server is filled in).",
                     "https://www.facebook.com/live/producer",
                     "Works for profiles and Pages that can go live. Use a persistent key if you go live often."),
-            new Preset("x", "X (Twitter)", "",
-                    "Open X Live Studio (x.com/i/live-studio) or Media Studio Producer (studio.x.com/producer), create an RTMP source, copy the RTMP (or RTMPS) URL and Stream key, then create the livestream there.",
+            new Preset("x", "X (Twitter)", "rtmps://va.pscp.tv:443/x",
+                    "Open X Live Studio (x.com/i/live-studio) or Media Studio Producer (studio.x.com/producer), create an RTMP source and copy its Stream key, then create the livestream there.",
                     "https://x.com/i/live-studio",
                     "Needs an eligible account (X Premium or Premium+ for streaming software). Free/Basic accounts can only go live from the X app."),
             new Preset("youtube", "YouTube", "rtmp://a.rtmp.youtube.com/live2",
@@ -68,10 +68,10 @@ final class StudioDestinations {
                     "Twitch Creator Dashboard > Settings > Stream, copy your Primary Stream key.",
                     "https://dashboard.twitch.tv/settings/stream",
                     "Any Twitch account can stream. Never show your key on screen."),
-            new Preset("kick", "Kick", "",
-                    "Kick dashboard > Settings > Stream: copy the Stream URL (RTMPS) and Stream key.",
+            new Preset("kick", "Kick", "rtmps://fa723fc1b171.global-contribute.live-video.net:443/app",
+                    "Kick dashboard > Settings > Stream: copy the Stream key (the server is filled in).",
                     "https://kick.com/dashboard/settings/stream",
-                    "Kick shows its own RTMPS server URL in the dashboard; paste it exactly."),
+                    "Any Kick account can stream; set a stream title and category on kick.com first."),
             new Preset("tagged", "Tagged (custom)", "",
                     "Tagged Live normally streams only from the Tagged app. If Tagged gives you an RTMP server and key, paste them here.",
                     "https://www.tagged.com/",
@@ -83,6 +83,20 @@ final class StudioDestinations {
     };
 
     static final int MAX_AT_ONCE = 3;
+
+    /** 4.4.7: the server is fixed and public, so the Server URL field is never shown and never asked for. */
+    static boolean serverHidden(Preset p) { return !p.defaultUrl.isEmpty(); }
+
+    /** Platforms whose server is the same for everyone: a stored value is ignored in favour of the preset. */
+    static boolean serverAlwaysPreset(Preset p) { return "youtube".equals(p.id) || "twitch".equals(p.id) || "kick".equals(p.id); }
+
+    /** Only Custom RTMP and Tagged (custom) ever show a Server URL field. */
+    static boolean showsServerField(Preset p) { return "custom".equals(p.id) || "tagged".equals(p.id); }
+
+    static boolean validServer(String u) {
+        String v = u == null ? "" : u.trim().toLowerCase(java.util.Locale.ROOT);
+        return (v.startsWith("rtmp://") || v.startsWith("rtmps://")) && v.length() > 10 && !v.contains(" ");
+    }
 
     private final Context c;
     private final SharedPreferences prefs;
@@ -98,15 +112,25 @@ final class StudioDestinations {
         Dest d = new Dest(p);
         SharedPreferences s = SecureStore.get(c);
         d.url = s.getString("live_url_" + p.id, p.defaultUrl);
+        // 4.4.7: an empty saved server URL (left by an earlier version's form, Forget or a key restore) used to hide the preset
+        // forever, so YouTube / Facebook / Twitch kept asking for an RTMP URL. Empty now means "use the preset".
+        if (d.url == null || d.url.trim().isEmpty()) d.url = p.defaultUrl;
+        // A hidden server field can't be fixed by hand, so a stale or mistyped value never overrides the public preset.
+        if (serverHidden(p) && (serverAlwaysPreset(p) || !validServer(d.url))) d.url = p.defaultUrl;
         d.key = s.getString("live_key_" + p.id, "");
         d.enabled = prefs.getBoolean("live_on_" + p.id, false);
         return d;
     }
 
-    void save(Dest d) {
-        SecureStore.get(c).edit().putString("live_url_" + d.preset.id, d.url == null ? "" : d.url.trim())
-                .putString("live_key_" + d.preset.id, d.key == null ? "" : d.key.trim()).apply();
-        prefs.edit().putBoolean("live_on_" + d.preset.id, d.enabled).apply();
+    /** 4.4.7: written synchronously and read back, so "Connected" is only shown when it really persisted. */
+    boolean save(Dest d) {
+        String u = d.url == null || d.url.trim().isEmpty() ? d.preset.defaultUrl : d.url.trim();
+        String k = d.key == null ? "" : d.key.trim();
+        SharedPreferences s = SecureStore.get(c);
+        boolean ok = s.edit().putString("live_url_" + d.preset.id, u).putString("live_key_" + d.preset.id, k).commit();
+        ok = ok && k.equals(s.getString("live_key_" + d.preset.id, "")) && u.equals(s.getString("live_url_" + d.preset.id, ""));
+        prefs.edit().putBoolean("live_on_" + d.preset.id, d.enabled).commit();
+        return ok;
     }
 
     void forget(Preset p) {

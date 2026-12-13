@@ -27,14 +27,18 @@ public final class StudioService extends Service {
     static volatile Runnable onStop;
     static volatile boolean running;
 
-    static void start(Context c, String text) { start(c, "Live Studio is on", text, true); }
+    static boolean start(Context c, String text) { return start(c, "Live Studio is on", text, true); }
 
-    static void start(Context c, String title, String text, boolean camera) {
+    /** Returns false when Android refused the foreground service (4.4.7: the caller tells the user instead of failing silently). */
+    static boolean start(Context c, String title, String text, boolean camera) {
         Intent i = new Intent(c, StudioService.class).putExtra(EXTRA_TEXT, text).putExtra(EXTRA_TITLE, title).putExtra(EXTRA_CAMERA, camera);
         try {
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
-        } catch (Exception ignored) {
+            return true;
+        } catch (Exception e) {
             // Android refused a foreground service (e.g. started from the background); the stream still runs while the app is open.
+            MicDoctor.log("Studio service refused: " + e.getClass().getSimpleName());
+            return false;
         }
     }
 
@@ -69,6 +73,10 @@ public final class StudioService extends Service {
             }
             running = true;
         } catch (Exception e) {
+            MicDoctor.log("Studio service couldn't show its notification: " + e.getClass().getSimpleName());
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> android.widget.Toast.makeText(getApplicationContext(),
+                    "Live Studio couldn't keep running in the background (" + e.getClass().getSimpleName() + "). Keep CallVars open while live.",
+                    android.widget.Toast.LENGTH_LONG).show());
             stopSelf();
         }
         return START_NOT_STICKY;

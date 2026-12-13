@@ -83,6 +83,10 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />
         </intent>
+        <!-- 4.4.7: find a browser that supports Custom Tabs (Live Studio Connect / Link all shares his Chrome sign-in). -->
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
         <!-- 3.7: hand text to apps that offer a text action (tell_app). -->
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT" />

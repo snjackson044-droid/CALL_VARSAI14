@@ -203,7 +203,7 @@ final class LiveStudio implements LiveChat.Listener {
                 if (live) toast(destName(i) + " failed: " + reason);
             }
             @Override public void onDisconnect() { setDest(i, live ? "disconnected" : "stopped"); }
-            @Override public void onAuthError() { setDest(i, "rejected the stream key"); }
+            @Override public void onAuthError() { setDest(i, "rejected the stream key"); toast(destName(i) + " rejected the stream key. Tap Reconnect next to it to link a fresh key."); }
             @Override public void onAuthSuccess() { }
             @Override public void onNewBitrate(long bitrate) { if (i < bitrates.length) bitrates[i] = bitrate; }
         };
@@ -268,9 +268,22 @@ final class LiveStudio implements LiveChat.Listener {
     }
 
     private void goLive(boolean solo) {
-        String[] need = solo ? new String[]{"android.permission.RECORD_AUDIO", "android.permission.POST_NOTIFICATIONS"}
-                : new String[]{"android.permission.RECORD_AUDIO", "android.permission.CAMERA", "android.permission.POST_NOTIFICATIONS"};
-        PermissionCenter.ensure(a, need, () -> goLiveNow(solo), () -> toast("Live Studio needs the microphone" + (solo ? "" : " and camera") + "."));
+        // 4.4.7: notifications used to be required too, so with notifications turned off (common on Samsung) Go Live was
+        // refused every time with a misleading "needs the microphone and camera". Only mic (+ camera) are required now;
+        // notifications are asked for after, and going live doesn't wait on the answer.
+        String[] need = solo ? new String[]{"android.permission.RECORD_AUDIO"}
+                : new String[]{"android.permission.RECORD_AUDIO", "android.permission.CAMERA"};
+        PermissionCenter.ensure(a, need, () -> {
+            goLiveNow(solo);
+            PermissionCenter.ensure(a, new String[]{"android.permission.POST_NOTIFICATIONS"}, () -> { }, null);
+        }, () -> {
+            refreshButtons();
+            new AlertDialog.Builder(a).setTitle("Can't go live yet")
+                    .setMessage("Live Studio needs the microphone" + (solo ? "" : " and camera") + " permission. If you chose \"Don't allow\", "
+                            + "Android won't ask again: open App settings > Permissions and allow " + (solo ? "Microphone." : "Microphone and Camera."))
+                    .setPositiveButton("App settings", (x, w) -> PermissionCenter.openAppSettings(a))
+                    .setNegativeButton("Close", null).show();
+        });
     }
 
     private void goLiveNow(boolean solo) {
@@ -280,8 +293,9 @@ final class LiveStudio implements LiveChat.Listener {
         video.solo = solo;
         if (solo) setScene(StudioVideo.SOLO);
         prepare();
-        if (!prepared || stream == null) { toast("The encoder isn't ready. Try a lower quality."); return; }
-        StudioService.start(a, solo ? "She's hosting live" : "You're live with her");
+        if (!prepared || stream == null) { toast("Can't go live: this phone's video encoder didn't start at " + quality()[1] + ". Pick 480p under Quality and try again."); refreshButtons(); return; }
+        if (!StudioService.start(a, solo ? "She's hosting live" : "You're live with her"))
+            toast("Android refused the Live Studio notification, so keep CallVars open while you're live or the stream may stop.");
         StudioService.onStop = () -> a.runOnUiThread(() -> stopLive("notification"));
         LiveConversation.voiceTap = mixer;
         LiveConversation.micTap = mixer;
@@ -290,7 +304,7 @@ final class LiveStudio implements LiveChat.Listener {
         live = !liveDests.isEmpty();
         for (int i = 0; i < liveDests.size(); i++) {
             try { stream.startStream(MultiType.RTMP, i, liveDests.get(i).target()); }   // the key never goes to a log
-            catch (Exception e) { setDest(i, "failed: " + e.getMessage()); }
+            catch (Exception e) { setDest(i, "failed: " + e.getMessage()); toast(destName(i) + " didn't start: " + e.getClass().getSimpleName() + (e.getMessage() == null ? "" : " " + e.getMessage())); }
         }
         if (prefs.getBoolean("live_record", false)) startRecording();
         liveSince = System.currentTimeMillis();
@@ -918,6 +932,20 @@ final class LiveStudio implements LiveChat.Listener {
         if (video.scene == StudioVideo.SCREEN && !screenShare.running()) setScene(StudioVideo.SPLIT);
         refreshButtons();
         renderQueue();
+        offerLinkAll();
+    }
+
+    /** 4.4.7: the first time the studio opens with nothing linked, offer to link every platform in one go. */
+    private void offerLinkAll() {
+        if (prefs.getBoolean("live_linkall_offered", false) || connect.linking()) return;
+        for (StudioDestinations.Dest d : dests.all()) if (d.ready()) return;
+        prefs.edit().putBoolean("live_linkall_offered", true).apply();
+        new AlertDialog.Builder(a).setTitle("Link your streaming accounts?")
+                .setMessage("CallVars opens YouTube, Facebook, Twitch, Kick, X, TikTok and Instagram in your browser one at a time, "
+                        + "where you're already signed in. On each one tap Copy next to the stream key and come back; the server is filled "
+                        + "in for you. You can skip any platform, and Link all is always under Destinations.")
+                .setPositiveButton("Link all", (x, w) -> connect.linkAll())
+                .setNegativeButton("Not now", null).show();
     }
 
     private void releaseMedia() {
@@ -1040,9 +1068,11 @@ final class LiveStudio implements LiveChat.Listener {
         co.setOnCheckedChangeListener((b, on) -> { video.showChat = on; prefs.edit().putBoolean("live_chat_overlay", on).apply(); });
 
         Ui.header(form, "Destinations (up to 3 at once)");
-        Ui.note(form, "Tap Connect, sign in once, and the stream key is picked up for you (or tap the site's Copy button next to it). "
+        Ui.note(form, "Link all opens each platform in your browser (where you're already signed in), one after another. Tap Copy "
+                + "next to the stream key and come back: CallVars picks it up, fills in the platform's server for you and moves on. "
                 + "Keys are stored encrypted on this phone and never shown in full. If a platform doesn't give your account a stream key, "
                 + "no third-party app can stream to it. Tip: to reach more places, stream once to Restream.io (Custom RTMP) and let it relay.");
+        form.addView(Ui.buttonRow(a, Ui.pill(a, "\uD83D\uDD17 Link all", 0xFF2D7FF9, v -> connect.linkAll())));
         destBox = new LinearLayout(a);
         destBox.setOrientation(LinearLayout.VERTICAL);
         form.addView(destBox);
@@ -1154,7 +1184,7 @@ final class LiveStudio implements LiveChat.Listener {
                 if (c && !d.ready()) { b.setChecked(false); connect.connect(d.preset); return; }
                 if (c && dests.active().size() >= StudioDestinations.MAX_AT_ONCE) { b.setChecked(false); toast("Up to 3 destinations at once. Use Restream.io as a relay for more."); return; }
                 d.enabled = c;
-                dests.save(d);
+                if (!dests.save(d)) toast("Couldn't save that change: secure storage error (" + SecureStore.health() + ").");
                 if (!isLive()) prepare();
                 refreshButtons();
             });
@@ -1166,7 +1196,11 @@ final class LiveStudio implements LiveChat.Listener {
             card.addView(row);
             LinearLayout sub = new LinearLayout(a);
             sub.setGravity(Gravity.CENTER_VERTICAL);
-            TextView st = Ui.label(a, d.ready() ? "Connected \u2713 " + d.maskedKey() : "Not connected", 12, d.ready() ? 0xFF1E8E3E : 0xFF8E8E93);
+            boolean keyOnly = !d.ready() && d.key != null && !d.key.trim().isEmpty();
+            String stText = d.ready() ? "Connected \u2713 " + d.maskedKey()
+                    : keyOnly ? "Key saved " + d.maskedKey() + ", needs its Server URL: tap Connect and copy the Server URL"
+                    : "Not connected";
+            TextView st = Ui.label(a, stText, 12, d.ready() ? 0xFF1E8E3E : keyOnly ? 0xFFB26B00 : 0xFFD70015);
             sub.addView(st, new LinearLayout.LayoutParams(0, -2, 1f));
             TextView manual = Ui.label(a, "Paste key manually", 12, 0xFF2D7FF9);
             manual.setPadding(Ui.dp(a, 8), Ui.dp(a, 4), 0, Ui.dp(a, 4));
@@ -1184,22 +1218,59 @@ final class LiveStudio implements LiveChat.Listener {
         Ui.note(f, d.preset.help);
         TextView n = Ui.note(f, d.preset.note);
         n.setPadding(0, Ui.dp(a, 6), 0, Ui.dp(a, 6));
-        EditText url = Ui.field(f, "Server URL (rtmp:// or rtmps://)", d.url, false);
+        // 4.4.7: the server is public for every platform preset, so it is filled in and never shown. Only Custom RTMP and
+        // Tagged (custom) have a Server URL field. TikTok gives a server per LIVE: it is taken from the clipboard, never typed.
+        boolean serverField = StudioDestinations.showsServerField(d.preset);
+        boolean serverFromClipboard = !serverField && !StudioDestinations.serverHidden(d.preset);
+        String[] server = {d.url == null ? "" : d.url.trim()};
+        EditText url = serverField ? Ui.field(f, "Server URL (rtmp:// or rtmps://)", d.url, false) : null;
+        TextView serverState = null;
+        if (serverFromClipboard) {
+            serverState = Ui.note(f, StudioDestinations.validServer(server[0]) ? "Server URL: picked up \u2713"
+                    : "Server URL: not yet. Copy it on the " + d.preset.name + " page, then tap Use copied Server URL.");
+            TextView ss = serverState;
+            f.addView(Ui.buttonRow(a, Ui.pill(a, "Use copied Server URL", 0xFF8E8E93, v -> {
+                String c = clipboardText();
+                if (StudioDestinations.validServer(c)) { server[0] = c.trim(); ss.setText("Server URL: picked up \u2713"); }
+                else ss.setText("The clipboard doesn't hold a Server URL (it should start with rtmp:// or rtmps://). Copy it on the "
+                        + d.preset.name + " page first.");
+            })));
+        }
         EditText key = Ui.field(f, "Stream key", d.key, true);
         f.addView(Ui.buttonRow(a, Ui.pill(a, "Where to get my key", 0xFF2D7FF9, v -> opener.accept(d.preset.link))));
         new AlertDialog.Builder(a).setTitle(d.preset.name + ": paste key manually").setView(f)
                 .setPositiveButton("Save", (x, w) -> {
-                    d.url = url.getText().toString().trim();
+                    String typedUrl = url != null ? url.getText().toString().trim() : server[0];
+                    if (url != null && !typedUrl.isEmpty() && !StudioDestinations.validServer(typedUrl)) {
+                        toast("Not saved: the server URL must start with rtmp:// or rtmps://");
+                        return;
+                    }
+                    d.url = typedUrl.isEmpty() ? d.preset.defaultUrl : typedUrl;
                     d.key = key.getText().toString().trim();
-                    if (!d.url.isEmpty() && !d.url.toLowerCase(Locale.ROOT).matches("^rtmps?://.+")) { toast("The server URL must start with rtmp:// or rtmps://"); return; }
-                    if (d.ready() && dests.active().size() < StudioDestinations.MAX_AT_ONCE) d.enabled = true;
-                    dests.save(d);
+                    if (d.key.isEmpty()) { toast("Not saved: the stream key is empty."); return; }
+                    boolean slotFree = dests.active().size() < StudioDestinations.MAX_AT_ONCE;
+                    if (d.ready() && slotFree) d.enabled = true;
+                    if (!dests.save(d)) { toast("Couldn't save: this phone's secure storage refused it (" + SecureStore.health() + ")."); return; }
+                    if (!d.ready()) toast(d.preset.name + ": key saved, but it still needs its Server URL"
+                            + (serverField ? " (rtmp:// or rtmps://)." : ": copy it on the " + d.preset.name + " page and tap Use copied Server URL."));
+                    else toast(d.preset.name + ": Connected \u2713" + (d.enabled ? "" : ". 3 destinations are already on; turn one off to use this one."));
                     renderDests();
                     refreshButtons();
                     if (!isLive()) prepare();
                 })
-                .setNeutralButton("Forget key", (x, w) -> { dests.forget(d.preset); renderDests(); })
+                .setNeutralButton("Forget key", (x, w) -> { dests.forget(d.preset); renderDests(); refreshButtons(); toast(d.preset.name + ": key forgotten."); })
                 .setNegativeButton("Cancel", null).show();
+    }
+
+    private String clipboardText() {
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) a.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+            if (cm == null || !cm.hasPrimaryClip() || cm.getPrimaryClip() == null || cm.getPrimaryClip().getItemCount() == 0) return "";
+            CharSequence t = cm.getPrimaryClip().getItemAt(0).coerceToText(a);
+            return t == null ? "" : t.toString().trim();
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     private void renderQueue() {

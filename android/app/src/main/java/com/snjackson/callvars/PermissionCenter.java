@@ -101,7 +101,8 @@ final class PermissionCenter {
     static boolean handle(Activity a, int code, String[] perms, int[] results) {
         Runnable[] r = pending.remove(code);
         if (r == null) return false;
-        boolean ok = perms.length > 0;
+        // 4.4.7: an interrupted request comes back with no results; that's not a yes.
+        boolean ok = perms.length > 0 && results.length > 0;
         for (int res : results) if (res != PackageManager.PERMISSION_GRANTED) ok = false;
         if (ok) { if (r[0] != null) r[0].run(); }
         else if (r[1] != null) r[1].run();

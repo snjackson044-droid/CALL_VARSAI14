@@ -8,5 +8,7 @@ public final class CallVarsApp extends Application {
     public void onCreate() {
         super.onCreate();
         try { Secrets.init(this); } catch (Throwable t) { Secrets.app = getApplicationContext(); }
+        // 4.4.7: re-book the email check on every start (KEEP: no duplicate) in case Android dropped it (force stop, update).
+        try { if (EmailAutoReply.on(this)) EmailAutoReply.schedule(this); } catch (Throwable ignored) { }
     }
 }

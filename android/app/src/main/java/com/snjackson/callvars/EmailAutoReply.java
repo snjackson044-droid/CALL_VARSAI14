@@ -89,6 +89,46 @@ final class EmailAutoReply {
         return p == null ? "" : p.replace(" ", "").trim();
     }
 
+    /**
+     * 4.4.7: the password the check uses. If the auto-reply field is empty but the auto-reply address is the same one saved
+     * under Accounts (Email address + Email app password), that app password is used, instead of silently doing nothing.
+     */
+    private static String passwordForCheck(Context c) {
+        String p = password(c);
+        if (!p.isEmpty()) return p;
+        try {
+            String acct = prefs(c).getString("mail_user", "");
+            if (acct != null && acct.trim().equalsIgnoreCase(address(c))) {
+                String mp = Secrets.get(c, Secrets.MAIL_PASS);
+                return mp == null ? "" : mp.replace(" ", "").trim();
+            }
+        } catch (Exception ignored) { }
+        return "";
+    }
+
+    /** 4.4.7: one plain-words explanation for every failure, used by Check now, the background check and the status line. */
+    static String describe(Context c, Exception ex) {
+        String m = ex.getMessage() == null ? "" : ex.getMessage().toLowerCase(Locale.ROOT);
+        if (ex instanceof javax.mail.AuthenticationFailedException)
+            return "Gmail rejected the password for " + address(c) + ". Use a 16-letter App Password from myaccount.google.com/apppasswords "
+                    + "(2-Step Verification must be on), not your normal Gmail password.";
+        if (ex instanceof java.net.UnknownHostException || m.contains("unknownhost") || m.contains("unable to resolve"))
+            return "No internet connection (couldn't reach Gmail).";
+        if (ex instanceof java.net.SocketTimeoutException || m.contains("timed out") || m.contains("timeout"))
+            return "Gmail didn't answer in time. Check the connection and try again.";
+        if (ex instanceof javax.mail.MessagingException && ex.getCause() != null && ex.getCause() instanceof java.net.ConnectException)
+            return "Couldn't connect to Gmail (the network may block mail ports).";
+        return "Couldn't check: " + safe(c, ex);
+    }
+
+    /** Records the result line shown in Settings (status) so a background failure is visible there, not silent. */
+    static String record(Context c, String summary) {
+        try {
+            prefs(c).edit().putString(PREF_LAST, new SimpleDateFormat("MMM d, h:mm a", Locale.US).format(new Date()) + ": " + summary).apply();
+        } catch (Exception ignored) { }
+        return summary;
+    }
+
     // ---------- Schedule ----------
 
     /** Books (or cancels) the every-15-minutes check to match the toggle. */
@@ -131,7 +171,20 @@ final class EmailAutoReply {
             if (pw.isEmpty()) se.remove(SECRET_PASS); else se.putString(SECRET_PASS, pw);
             se.apply();
             if (now != was) log(a, now ? "Email auto-reply turned on for " + address(a) : "Email auto-reply turned off", null);
-            schedule(a);
+            try {
+                schedule(a);
+            } catch (Exception ex) {
+                android.widget.Toast.makeText(a, "Email auto-reply couldn't be scheduled: " + safe(a, ex), android.widget.Toast.LENGTH_LONG).show();
+            }
+            // 4.4.7: say right away when it's on but can't work, instead of failing quietly every 15 minutes.
+            if (now) {
+                String problem = passwordForCheck(a).isEmpty() ? "it has no Gmail app password for " + address(a) + " yet"
+                        : !StoreAgent.aiReady(a) ? "there's no AI key yet (Settings, AI service)" : null;
+                if (problem != null) {
+                    record(a, "On, but not working: " + problem + ".");
+                    android.widget.Toast.makeText(a, "Email auto-reply is on, but " + problem + ".", android.widget.Toast.LENGTH_LONG).show();
+                }
+            }
         };
         form.addView(Ui.buttonRow(a, Ui.pill(a, "Check now", 0xFF34C759, v -> {
             save.run();
@@ -139,9 +192,9 @@ final class EmailAutoReply {
             Handler main = new Handler(Looper.getMainLooper());
             io.execute(() -> {
                 String r;
-                try { r = runOnce(a.getApplicationContext(), true); } catch (Exception ex) { r = (ex instanceof javax.mail.AuthenticationFailedException)
-                        ? "Gmail rejected the password. Use a 16-letter App Password from myaccount.google.com/apppasswords (2-Step Verification must be on), not your normal Gmail password."
-                        : "Couldn't check: " + safe(a, ex); }
+                try { r = runOnce(a.getApplicationContext(), true); }
+                catch (Exception ex) { r = record(a.getApplicationContext(), describe(a.getApplicationContext(), ex)); }
+                catch (Throwable t) { r = record(a.getApplicationContext(), "Couldn't check: " + t.getClass().getSimpleName()); }
                 String fr = r;
                 main.post(() -> status.setText(fr));
             });
@@ -151,7 +204,7 @@ final class EmailAutoReply {
 
     static String statusLine(Context c) {
         String last = prefs(c).getString(PREF_LAST, "");
-        return (on(c) ? "On" : "Off") + (password(c).isEmpty() ? " \u00B7 no app password yet" : "")
+        return (on(c) ? "On" : "Off") + (passwordForCheck(c).isEmpty() ? " \u00B7 no app password yet" : "")
                 + (last.isEmpty() ? "" : " \u00B7 last check: " + last);
     }
 
@@ -161,14 +214,15 @@ final class EmailAutoReply {
     static String runOnce(Context c, boolean manual) throws Exception {
         synchronized (LOCK) {
             if (!manual && !on(c)) return "Email auto-reply is off.";
-            String user = address(c), pass = password(c);
-            if (pass.isEmpty()) return "Add the Gmail app password for " + user + " first.";
-            if (!StoreAgent.aiReady(c)) return "Add an AI key in Settings, AI service, first.";
+            String user = address(c), pass = passwordForCheck(c);
+            if (pass.isEmpty()) return record(c, "Not checked: add the Gmail app password for " + user + " first (Settings, Email auto-reply).");
+            if (!StoreAgent.aiReady(c)) return record(c, "Not checked: add an AI key in Settings, AI service, first.");
             SharedPreferences p = prefs(c);
             long since = p.getLong(PREF_SINCE, 0);
             if (since == 0) { since = System.currentTimeMillis(); p.edit().putLong(PREF_SINCE, since).apply(); }
 
             int replied = 0, skipped = 0, limited = 0, failed = 0;
+            String lastFail = "";
             boolean capHit = false;
             Properties props = new Properties();
             props.put("mail.imaps.host", "imap.gmail.com");
@@ -224,6 +278,7 @@ final class EmailAutoReply {
                                 "From: " + from + "\nSubject: " + subject + "\n\nTheir email:\n" + clip(body, 1500) + "\n\nCallVars replied:\n" + reply);
                     } catch (Exception ex) {
                         failed++;                                       // left unread; tried again next check
+                        lastFail = describe(c, ex);
                         log(c, "Email auto-reply couldn't answer " + from + ": " + safe(c, ex), null);
                     }
                 }
@@ -232,8 +287,12 @@ final class EmailAutoReply {
                 try { store.close(); } catch (Exception ignored) { }
             }
             String summary = "Replied " + replied + ", skipped " + skipped + (limited > 0 ? ", rate-limited " + limited : "")
-                    + (failed > 0 ? ", failed " + failed : "") + (capHit ? " (daily limit of " + PER_DAY + " reached)" : "");
-            p.edit().putString(PREF_LAST, new SimpleDateFormat("MMM d, h:mm a", Locale.US).format(new Date()) + ": " + summary).apply();
+                    + (failed > 0 ? ", failed " + failed + " (" + lastFail + ")" : "") + (capHit ? " (daily limit of " + PER_DAY + " reached)" : "");
+            if (manual && replied + skipped + limited + failed == 0)
+                summary += ". Nothing new: only UNREAD mail that arrived after auto-reply was turned on ("
+                        + new SimpleDateFormat("MMM d, h:mm a", Locale.US).format(new Date(since)) + ") is answered; mail already opened in Gmail is left alone.";
+            if (manual && !on(c)) summary += " Auto-reply itself is OFF: turn the switch on and Save for it to run every 15 minutes.";
+            record(c, summary);
             MicDoctor.log("Email auto-reply check: " + summary);
             return summary;
         }

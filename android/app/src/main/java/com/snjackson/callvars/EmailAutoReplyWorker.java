@@ -17,11 +17,7 @@ public final class EmailAutoReplyWorker extends Worker {
             EmailAutoReply.runOnce(c, false);
         } catch (Exception e) {
             MicDoctor.log("Email auto-reply check failed: " + EmailAutoReply.safe(c, e));
-            try {
-                c.getSharedPreferences("callvars", Context.MODE_PRIVATE).edit().putString(EmailAutoReply.PREF_LAST,
-                        new java.text.SimpleDateFormat("MMM d, h:mm a", java.util.Locale.US).format(new java.util.Date())
-                                + ": couldn't check (" + EmailAutoReply.safe(c, e) + ")").apply();
-            } catch (Exception ignored) { }
+            EmailAutoReply.record(c, EmailAutoReply.describe(c, e));   // shown in Settings, Email auto-reply
         }
         return Result.success();   // the next periodic run is the retry
     }
