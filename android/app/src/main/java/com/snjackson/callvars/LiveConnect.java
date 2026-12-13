@@ -47,6 +47,11 @@ import java.util.regex.Pattern;
  *   (disallowed_useragent) does the sign-in open in a Custom Tab of the default browser, with the clipboard as the
  *   fallback capture. Nothing here ever opens the Play Store.
  *
+ * 4.4.11: YouTube links first with the Google account already on the phone (YouTubeAccountLink: Google Play services
+ * authorization + YouTube Data API liveStreams.list), one tap and no web sign-in; the desktop page is only the fallback.
+ * A sign-in page that keeps coming back (more than 2 returns for one platform) stops the window with "Sign-in isn't going
+ * through here" and Skip instead of asking again.
+ *
  * On capture the key is saved in SecureStore with the preset (or captured) server URL, the destination is turned on
  * (respecting the 3-at-once limit) and the clipboard is wiped if it holds the key. Keys are never logged; only
  * "connected" / "not found" lines go to the diagnostics log.
@@ -58,6 +63,10 @@ final class LiveConnect {
     private final StudioDestinations dests;
     private final Listener listener;
     private final Handler main = new Handler(Looper.getMainLooper());
+    /** 4.4.11: YouTube through the phone's Google account (no web sign-in). */
+    private final YouTubeAccountLink yt;
+    /** The native YouTube path already ran in this Connect / Link all (so a fallback never loops back into it). */
+    private boolean ytTried;
 
     // Current session (main thread only, except the volatile fields read by the JS bridge).
     private Dialog dlg;
@@ -90,6 +99,7 @@ final class LiveConnect {
         this.a = a;
         this.dests = dests;
         this.listener = listener;
+        this.yt = new YouTubeAccountLink(a);
         restorePending();
         lifecycle = new Application.ActivityLifecycleCallbacks() {
             @Override public void onActivityResumed(Activity act) {
@@ -237,7 +247,72 @@ final class LiveConnect {
      */
     void connect(StudioDestinations.Preset p) {
         if (p == null) { toast("Connect: no platform was chosen."); return; }
+        if ("youtube".equals(p.id)) { ytTried = false; linkYouTubeNative(p); return; }
         openWebView(p);
+    }
+
+    // ===================================================================== 4.4.11 YouTube with the phone's Google account
+
+    /** From Activity.onActivityResult (Google's account / consent sheet). */
+    boolean onResult(int request, int result, Intent data) { return yt.onResult(request, result, data); }
+
+    /**
+     * One tap: Google Play services authorizes youtube.readonly with the account already on the phone and the stream key
+     * comes from the YouTube Data API. The desktop web page is used only if this path can't run on this phone/build.
+     */
+    private void linkYouTubeNative(StudioDestinations.Preset p) {
+        if (yt.busy()) return;
+        ytTried = true;
+        toast("Linking YouTube with the Google account on this phone\u2026");
+        MicDoctor.log("Live connect: YouTube through the phone's Google account");
+        yt.link((o, server, key, msg) -> onYouTubeNative(p, o, key, msg));
+    }
+
+    private void onYouTubeNative(StudioDestinations.Preset p, YouTubeAccountLink.Outcome o, String key, String msg) {
+        if (a.isFinishing()) return;
+        switch (o) {
+            case LINKED:
+                current = p;
+                currentId = p.id;
+                // YouTube's server is the fixed public ingest (StudioDestinations always uses the preset for YouTube).
+                try { plain().edit().putString("live_youtube_linked_via", "phone_google_account").apply(); } catch (Exception ignored) { }
+                save(p, p.defaultUrl, key);
+                return;
+            case NO_STREAM:
+                new AlertDialog.Builder(a).setTitle("YouTube: no stream key yet")
+                        .setMessage("Your channel doesn't have a stream key yet. CallVars can create a reusable one now. Google will ask once "
+                                + "to let CallVars manage your YouTube live streams (that's what creating a key needs).")
+                        .setPositiveButton("Create stream key", (d, w) -> yt.createStream((o2, s2, k2, m2) -> {
+                            if (o2 == YouTubeAccountLink.Outcome.NO_STREAM) o2 = YouTubeAccountLink.Outcome.FAILED;
+                            onYouTubeNative(p, o2, k2, m2);
+                        }))
+                        .setNegativeButton("Skip", (d, w) -> ytEnd(p, R_SKIPPED + " (no stream key on the channel yet)."))
+                        .setOnCancelListener(d -> ytEnd(p, R_SKIPPED + " (no stream key on the channel yet)."))
+                        .show();
+                return;
+            case CANCELLED:
+                // He said no to Google's sheet: don't push him into a web sign-in instead.
+                ytEnd(p, R_SKIPPED + " (you closed Google's account sheet).");
+                if (!linking) toast("YouTube not linked. Tap Connect again any time.");
+                return;
+            case LIVE_NOT_ENABLED:
+            case NO_CHANNEL:
+                // The web page couldn't show a key either.
+                ytEnd(p, "Not linked: " + msg);
+                if (!linking) new AlertDialog.Builder(a).setTitle("YouTube isn't ready to stream").setMessage(msg).setPositiveButton("OK", null).show();
+                return;
+            default:
+                // NOT_CONFIGURED, NO_PLAY_SERVICES, FAILED: the desktop page is the fallback.
+                MicDoctor.log("Live connect: YouTube account path unavailable (" + o + "), using the web page");
+                toast(msg + " Opening the YouTube page instead.");
+                openWebView(p);
+        }
+    }
+
+    /** Finishes the YouTube step without the web page: Link all records it and moves on. */
+    private void ytEnd(StudioDestinations.Preset p, String result) {
+        clearPending();
+        if (linking) linkDone(p, result);
     }
 
     /** Kept for callers of the 4.4.7 API: same as connect(). */
@@ -340,6 +415,10 @@ final class LiveConnect {
     private Button sideBtn;
     /** Seen a sign-in page for the current platform; when it lands back on the platform the key page is reloaded once. */
     private boolean sawLogin, reloadedAfterLogin, googleTabUsed, googleRetried;
+    /** 4.4.11 loop guard: times this platform came (back) to a sign-in page, sign-in page loads, and the stopped state. */
+    private int loginReturns, loginLoads;
+    private boolean lastWasLogin, stuck;
+    static final int MAX_LOGIN_RETURNS = 2, MAX_LOGIN_LOADS = 15;
     private long platformStarted;
 
     private void openWebViewInner(StudioDestinations.Preset p) {
@@ -351,6 +430,10 @@ final class LiveConnect {
         sawLogin = false;
         reloadedAfterLogin = false;
         googleRetried = false;
+        loginReturns = 0;
+        loginLoads = 0;
+        lastWasLogin = false;
+        stuck = false;
         platformStarted = System.currentTimeMillis();
         setPending(p);   // if the window is closed without a capture, the clipboard is checked
         awayInTab = false;
@@ -456,6 +539,7 @@ final class LiveConnect {
     private void onSideTapped() {
         StudioDestinations.Preset p = current;
         if (p == null) return;
+        if (!linking && stuck) { closeWindow(false); clearPending(); return; }
         if (!linking) { closeWindow(false); clearPending(); manual(p); return; }
         done = true;
         main.removeCallbacks(reinject);
@@ -570,6 +654,14 @@ final class LiveConnect {
             return;
         }
         MicDoctor.log("Live connect: Google refused the in-app sign-in");
+        if ("youtube".equals(p.id) && !ytTried) {
+            // 4.4.11: the phone's own Google account instead of another sign-in.
+            done = true;
+            main.removeCallbacks(reinject);
+            if (!linking) closeWindow(false);
+            main.post(() -> linkYouTubeNative(p));
+            return;
+        }
         if (googleTabUsed) {
             // Already went through the browser once this session: don't loop.
             done = true;
@@ -587,6 +679,10 @@ final class LiveConnect {
         StudioDestinations.Preset p = current;
         if (p == null || done) return;
         if (isLoginUrl(url)) {
+            if (!lastWasLogin) loginReturns++;
+            lastWasLogin = true;
+            loginLoads++;
+            if (loginReturns > MAX_LOGIN_RETURNS || loginLoads > MAX_LOGIN_LOADS) { signInStuck(p); return; }
             sawLogin = true;
             setHint("Sign in to " + p.name + " (one time only; CallVars remembers it). It carries on by itself after.", 0xFF555555);
             if (hostOf(url).contains("accounts.google.com"))
@@ -595,6 +691,7 @@ final class LiveConnect {
                         r -> { if ("\"1\"".equals(r)) googleRejected(url); });
             return;
         }
+        lastWasLogin = false;
         if (!hostAllowed(p.id, hostOf(url))) return;
         if (sawLogin && !reloadedAfterLogin && !sameKeyPage(url, keyPage(p))) {
             // Signed in, but the platform landed on its home page: open the key page again, once.
@@ -604,6 +701,40 @@ final class LiveConnect {
             return;
         }
         setHint(keyHint(p), 0xFF555555);
+    }
+
+    /**
+     * 4.4.11: the platform keeps sending the window back to its sign-in page (Google often refuses embedded sign-ins and
+     * bounces). Stop loading and say so, with Skip, instead of asking him to sign in again.
+     */
+    private void signInStuck(StudioDestinations.Preset p) {
+        if (stuck) return;
+        stuck = true;
+        done = true;
+        main.removeCallbacks(reinject);
+        if (web != null) { try { web.stopLoading(); web.loadUrl("about:blank"); } catch (Exception ignored) { } }
+        setHint("Sign-in isn't going through here.", 0xFFD70015);
+        if (sideBtn != null) sideBtn.setText("Skip");
+        MicDoctor.log("Live connect: " + p.name + " sign-in kept looping; stopped (" + loginReturns + " returns, " + loginLoads + " loads)");
+        if (a.isFinishing()) return;
+        AlertDialog.Builder b = new AlertDialog.Builder(a).setTitle("Sign-in isn't going through here")
+                .setMessage(p.name + " keeps sending this page back to its sign-in, so CallVars stopped instead of asking you again.")
+                .setPositiveButton("Skip", (d, w) -> stuckSkip(p))
+                .setOnCancelListener(d -> stuckSkip(p));
+        if ("youtube".equals(p.id) && !ytTried)
+            b.setNeutralButton("Use phone's Google account", (d, w) -> {
+                if (!linking) closeWindow(false);
+                linkYouTubeNative(p);
+            });
+        else if (!linking)
+            b.setNeutralButton("Paste key manually", (d, w) -> { closeWindow(false); clearPending(); manual(p); });
+        b.show();
+    }
+
+    private void stuckSkip(StudioDestinations.Preset p) {
+        clearPending();
+        if (linking) linkDone(p, R_SIGNIN + ": the sign-in kept looping on the in-app page, so it was skipped.");
+        else closeWindow(false);
     }
 
     private static boolean sameKeyPage(String url, String key) {
@@ -815,6 +946,7 @@ final class LiveConnect {
         linkQueue.clear();
         linkResults.clear();
         googleTabUsed = false;
+        ytTried = false;
         for (String id : LINK_ORDER) {
             StudioDestinations.Preset p = StudioDestinations.preset(id);
             if (p == null) continue;
@@ -838,6 +970,8 @@ final class LiveConnect {
         if (linkQueue.isEmpty()) { linking = false; linkCurrent = null; closeWindow(false); linkSummary(); return; }
         linkCurrent = linkQueue.remove(0);
         linkPos++;
+        // 4.4.11: YouTube uses the phone's Google account first; the in-app page only as the fallback.
+        if ("youtube".equals(linkCurrent.id) && !ytTried) { linkYouTubeNative(linkCurrent); return; }
         openWebView(linkCurrent);
     }
 

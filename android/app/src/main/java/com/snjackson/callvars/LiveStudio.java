@@ -941,8 +941,8 @@ final class LiveStudio implements LiveChat.Listener {
         for (StudioDestinations.Dest d : dests.all()) if (d.ready()) return;
         prefs.edit().putBoolean("live_linkall_offered", true).apply();
         new AlertDialog.Builder(a).setTitle("Link your streaming accounts?")
-                .setMessage("CallVars opens YouTube, Facebook, Twitch, Kick, X, TikTok and Instagram inside the app, one at a time. "
-                        + "Sign in once on each; CallVars finds the stream key, fills in the server and moves on by itself. "
+                .setMessage("YouTube links with the Google account already on your phone (one tap). Then CallVars opens Facebook, "
+                        + "Twitch, Kick, X, TikTok and Instagram inside the app, one at a time. Sign in once on each; CallVars finds the stream key, fills in the server and moves on by itself. "
                         + "Skip any platform you don't use. Link all is always under Destinations.")
                 .setPositiveButton("Link all", (x, w) -> connect.linkAll())
                 .setNegativeButton("Not now", null).show();
@@ -1068,7 +1068,7 @@ final class LiveStudio implements LiveChat.Listener {
         co.setOnCheckedChangeListener((b, on) -> { video.showChat = on; prefs.edit().putBoolean("live_chat_overlay", on).apply(); });
 
         Ui.header(form, "Destinations (up to 3 at once)");
-        Ui.note(form, "Link all opens each platform's desktop stream key page inside CallVars, one after another, with no other apps. "
+        Ui.note(form, "YouTube links with the Google account already on your phone, no web sign-in. Link all then opens each other platform's desktop stream key page inside CallVars, one after another, with no other apps. "
                 + "Sign in once per platform (it's remembered); CallVars finds the key, fills in the server and moves on by itself. "
                 + "Keys are stored encrypted on this phone and never shown in full. If a platform doesn't give your account a stream key, "
                 + "no third-party app can stream to it. Tip: to reach more places, stream once to Restream.io (Custom RTMP) and let it relay.");
@@ -1309,5 +1309,5 @@ final class LiveStudio implements LiveChat.Listener {
         main.removeCallbacksAndMessages(null);
     }
 
-    boolean onResult(int request, int result, Intent data) { return false; }
+    boolean onResult(int request, int result, Intent data) { return connect.onResult(request, result, data); }
 }

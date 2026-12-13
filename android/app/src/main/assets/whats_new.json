@@ -1,5 +1,10 @@
 {
   "versions": [
+    {"version": "4.4.11", "date": "2026-12-13", "changes": [
+      "YouTube links with the Google account already on your phone",
+      "Link all does YouTube first with one tap, no web sign-in; the YouTube page is only a fallback",
+      "If a sign-in page keeps coming back, CallVars stops and says \"Sign-in isn't going through here\" with Skip instead of asking again"
+    ]},
     {"version": "4.4.10", "date": "2026-12-13", "changes": [
       "Connect opens the desktop stream key page inside CallVars, no extra apps",
       "Link all is one continuous flow in one window: sign in once per platform, the key is found and saved, and it moves to the next platform by itself (Skip for ones you don't use)",

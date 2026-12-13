@@ -290,6 +290,7 @@ final class Features {
                 || social.onResult(request, result, data)
                 || fixIt.onResult(request, result, data) || offline.onResult(request, result, data)
                 || glasses.onResult(request, result, data)
+                || liveStudio.onResult(request, result, data)   // 4.4.11: Google's account sheet for YouTube linking
                 || request == Updater.REQUEST;
     }
 
