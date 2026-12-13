@@ -274,6 +274,8 @@ final class MicDoctor {
             Pattern.compile("gh[pousr]_[A-Za-z0-9]{12,}"), Pattern.compile("github_pat_[A-Za-z0-9_]{12,}"),
             Pattern.compile("r8_[A-Za-z0-9]{12,}"), Pattern.compile("hf_[A-Za-z0-9]{12,}"),
             Pattern.compile("live_[0-9]+_[A-Za-z0-9]{8,}"), Pattern.compile("(?i)bearer\\s+[A-Za-z0-9._\\-]{8,}"),
+            Pattern.compile("(?i)\\b[a-z0-9]{4}(-[a-z0-9]{4}){3,4}\\b"),                   // 4.4.6: YouTube stream keys
+            Pattern.compile("FB-[A-Za-z0-9_\\-?&=.]{12,}"), Pattern.compile("sk_[a-z0-9\\-]+_[A-Za-z0-9]{8,}"),   // 4.4.6: Facebook, Kick keys
             Pattern.compile("[A-Za-z0-9_\\-]{32,}")};
 
     /** Strips anything shaped like a key or token. */

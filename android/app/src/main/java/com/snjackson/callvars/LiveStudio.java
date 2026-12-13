@@ -70,6 +70,7 @@ final class LiveStudio implements LiveChat.Listener {
     private final ScreenShare screenShare;
     private final java.util.function.Consumer<String> opener;
     final StudioDestinations dests;
+    private final LiveConnect connect;   // 4.4.6: one-tap Connect for stream keys
     private final Handler main = new Handler(Looper.getMainLooper());
 
     private final StudioVideo video = new StudioVideo();
@@ -102,6 +103,9 @@ final class LiveStudio implements LiveChat.Listener {
     private TextView statusView, statsView, chatStatusView;
     private LinearLayout queueBox, destBox;
     private Button goLive, recordBtn, muteMe, muteHer;
+    private Switch goLiveSwitch;          // 4.4.6: the one "Go Live" switch at the top of the studio
+    private TextView goLiveSummary;
+    private boolean syncingSwitch;
     private LinearLayout sceneRow;
 
     LiveStudio(Activity a, Features.Host host, ScreenShare screenShare, java.util.function.Consumer<String> opener) {
@@ -111,6 +115,13 @@ final class LiveStudio implements LiveChat.Listener {
         this.screenShare = screenShare;
         this.opener = opener;
         this.dests = new StudioDestinations(a, prefs);
+        this.connect = new LiveConnect(a, dests, (d, enabled) -> {
+            renderDests();
+            if (d != null) status(d.preset.name + ": Connected \u2713 " + d.maskedKey() + (enabled ? "" : " (3 already on)"));
+            if (!isLive()) prepare();
+            refreshButtons();
+        });
+        this.connect.setManualEditor(this::editDest);
         this.camera = new StudioCamera(a);
         this.chat = new LiveChat(a, this);
         video.title = prefs.getString("live_title", "");
@@ -239,6 +250,21 @@ final class LiveStudio implements LiveChat.Listener {
         new AlertDialog.Builder(a).setTitle(solo ? "Start her solo show?" : "Go live?").setMessage(m.toString())
                 .setPositiveButton(solo ? "Start solo" : "Go live", (d, w) -> goLive(solo))
                 .setNegativeButton("Cancel", null).show();
+    }
+
+    /**
+     * 4.4.6: the top Go Live button / switch. Starts streaming to every connected + enabled destination right away, with no
+     * confirmation dialog (Android still asks once for the microphone / camera if they were never granted).
+     */
+    void goLiveOneTap() {
+        if (isLive()) return;
+        List<StudioDestinations.Dest> act = dests.active();
+        if (act.isEmpty() && !prefs.getBoolean("live_record", false)) {
+            toast("Connect a destination first: tap Connect next to YouTube, Facebook, Twitch...");
+            refreshButtons();
+            return;
+        }
+        goLive(false);
     }
 
     private void goLive(boolean solo) {
@@ -485,6 +511,12 @@ final class LiveStudio implements LiveChat.Listener {
                 goLive.setText(isLive() ? "End stream" : "Go live");
                 setColor(goLive, isLive() ? 0xFFFF3B30 : 0xFF34C759);
             }
+            if (goLiveSwitch != null) {
+                syncingSwitch = true;
+                goLiveSwitch.setChecked(isLive());
+                syncingSwitch = false;
+            }
+            if (goLiveSummary != null) goLiveSummary.setText(goLiveSummaryText());
             if (recordBtn != null) recordBtn.setText(recording ? "\u25A0 Stop recording" : prefs.getBoolean("live_record", false) ? "\u25CF Record: on" : "\u25CB Record: off");
             if (muteMe != null) muteMe.setText(mixer.himMuted ? "Unmute me" : "Mute me");
             if (muteHer != null) muteHer.setText(mixer.herMuted ? "Unmute her" : "Mute her");
@@ -833,7 +865,7 @@ final class LiveStudio implements LiveChat.Listener {
         title.setGravity(Gravity.CENTER);
         title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-        goLive = Ui.pill(a, "Go live", 0xFF34C759, v -> { if (isLive()) confirmStop(); else confirmGoLive(false); });
+        goLive = Ui.pill(a, "Go live", 0xFF34C759, v -> { if (isLive()) confirmStop(); else goLiveOneTap(); });
         bar.addView(goLive);
         root.addView(bar);
 
@@ -875,7 +907,7 @@ final class LiveStudio implements LiveChat.Listener {
         d.setContentView(Ui.safe(root));
         d.setOnDismissListener(x -> {
             dlg = null; preview = null; statusView = null; statsView = null; queueBox = null; destBox = null; chatStatusView = null;
-            goLive = null; recordBtn = null; muteMe = null; muteHer = null; sceneRow = null;
+            goLive = null; recordBtn = null; muteMe = null; muteHer = null; sceneRow = null; goLiveSwitch = null; goLiveSummary = null;
             if (!isLive()) releaseMedia();
         });
         dlg = d;
@@ -900,7 +932,34 @@ final class LiveStudio implements LiveChat.Listener {
         }
     }
 
+    private String goLiveSummaryText() {
+        List<StudioDestinations.Dest> act = dests.active();
+        if (isLive()) return live ? "You're live. Turn the switch off to end the stream." : "Recording to the phone.";
+        if (act.isEmpty()) return prefs.getBoolean("live_record", false) ? "No destination connected: Go Live records to the phone only."
+                : "No destination connected yet. Tap Connect below.";
+        StringBuilder b = new StringBuilder("Streams to: ");
+        for (int i = 0; i < act.size(); i++) b.append(i > 0 ? ", " : "").append(act.get(i).preset.name);
+        return b.append(video.disclosure ? "  \u00B7 AI label on" : "  \u00B7 AI label OFF").toString();
+    }
+
     private void buildControls(LinearLayout form) {
+        // 4.4.6: one switch to go live. On = stream to every connected + enabled destination now, no further prompts.
+        goLiveSwitch = new Switch(a);
+        goLiveSwitch.setText("\u25CF Go Live");
+        goLiveSwitch.setTextSize(20);
+        goLiveSwitch.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        goLiveSwitch.setTextColor(0xFFD70015);
+        goLiveSwitch.setPadding(0, Ui.dp(a, 12), 0, Ui.dp(a, 2));
+        goLiveSwitch.setChecked(isLive());
+        goLiveSwitch.setOnCheckedChangeListener((b, on) -> {
+            if (syncingSwitch) return;
+            if (on && !isLive()) goLiveOneTap();
+            else if (!on && isLive()) confirmStop();
+            refreshButtons();   // snaps back if it didn't start or he kept going
+        });
+        form.addView(goLiveSwitch);
+        goLiveSummary = Ui.note(form, goLiveSummaryText());
+
         Ui.header(form, "Scenes");
         sceneRow = new LinearLayout(a);
         for (int i = 0; i < StudioVideo.SCENE_NAMES.length; i++) {
@@ -981,9 +1040,9 @@ final class LiveStudio implements LiveChat.Listener {
         co.setOnCheckedChangeListener((b, on) -> { video.showChat = on; prefs.edit().putBoolean("live_chat_overlay", on).apply(); });
 
         Ui.header(form, "Destinations (up to 3 at once)");
-        Ui.note(form, "Each needs a server URL and stream key from that platform. Keys are stored encrypted on this phone and never shown in full. "
-                + "If a platform doesn't give your account a stream key, no third-party app can stream to it. Tip: to reach more places, "
-                + "stream once to Restream.io (Custom RTMP) and let it relay.");
+        Ui.note(form, "Tap Connect, sign in once, and the stream key is picked up for you (or tap the site's Copy button next to it). "
+                + "Keys are stored encrypted on this phone and never shown in full. If a platform doesn't give your account a stream key, "
+                + "no third-party app can stream to it. Tip: to reach more places, stream once to Restream.io (Custom RTMP) and let it relay.");
         destBox = new LinearLayout(a);
         destBox.setOrientation(LinearLayout.VERTICAL);
         form.addView(destBox);
@@ -1081,23 +1140,40 @@ final class LiveStudio implements LiveChat.Listener {
         if (box == null) return;
         box.removeAllViews();
         for (StudioDestinations.Dest d : dests.all()) {
+            LinearLayout card = new LinearLayout(a);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(0, Ui.dp(a, 6), 0, Ui.dp(a, 6));
             LinearLayout row = new LinearLayout(a);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(0, Ui.dp(a, 4), 0, Ui.dp(a, 4));
             Switch on = new Switch(a);
             on.setChecked(d.enabled);
-            on.setText(d.preset.name + (d.ready() ? "  (key " + d.maskedKey() + ")" : "  (not set up)"));
+            on.setText(d.preset.name);
+            on.setTextSize(16);
             on.setTextColor(0xFF222222);
             on.setOnCheckedChangeListener((b, c) -> {
-                if (c && !d.ready()) { b.setChecked(false); editDest(d); return; }
+                if (c && !d.ready()) { b.setChecked(false); connect.connect(d.preset); return; }
                 if (c && dests.active().size() >= StudioDestinations.MAX_AT_ONCE) { b.setChecked(false); toast("Up to 3 destinations at once. Use Restream.io as a relay for more."); return; }
                 d.enabled = c;
                 dests.save(d);
                 if (!isLive()) prepare();
+                refreshButtons();
             });
             row.addView(on, new LinearLayout.LayoutParams(0, -2, 1f));
-            row.addView(Ui.pill(a, "Set up", 0xFF8E8E93, v -> editDest(d)));
-            box.addView(row);
+            // The prominent one-tap Connect (Reconnect once a key is saved).
+            Button cb = Ui.pill(a, d.ready() ? "Reconnect" : "Connect", d.ready() ? 0xFF8E8E93 : 0xFF2D7FF9, v -> connect.connect(d.preset));
+            if (!d.ready()) cb.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            row.addView(cb);
+            card.addView(row);
+            LinearLayout sub = new LinearLayout(a);
+            sub.setGravity(Gravity.CENTER_VERTICAL);
+            TextView st = Ui.label(a, d.ready() ? "Connected \u2713 " + d.maskedKey() : "Not connected", 12, d.ready() ? 0xFF1E8E3E : 0xFF8E8E93);
+            sub.addView(st, new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView manual = Ui.label(a, "Paste key manually", 12, 0xFF2D7FF9);
+            manual.setPadding(Ui.dp(a, 8), Ui.dp(a, 4), 0, Ui.dp(a, 4));
+            manual.setOnClickListener(v -> editDest(d));
+            sub.addView(manual);
+            card.addView(sub);
+            box.addView(card);
         }
     }
 
@@ -1111,7 +1187,7 @@ final class LiveStudio implements LiveChat.Listener {
         EditText url = Ui.field(f, "Server URL (rtmp:// or rtmps://)", d.url, false);
         EditText key = Ui.field(f, "Stream key", d.key, true);
         f.addView(Ui.buttonRow(a, Ui.pill(a, "Where to get my key", 0xFF2D7FF9, v -> opener.accept(d.preset.link))));
-        new AlertDialog.Builder(a).setTitle(d.preset.name).setView(f)
+        new AlertDialog.Builder(a).setTitle(d.preset.name + ": paste key manually").setView(f)
                 .setPositiveButton("Save", (x, w) -> {
                     d.url = url.getText().toString().trim();
                     d.key = key.getText().toString().trim();
@@ -1119,6 +1195,7 @@ final class LiveStudio implements LiveChat.Listener {
                     if (d.ready() && dests.active().size() < StudioDestinations.MAX_AT_ONCE) d.enabled = true;
                     dests.save(d);
                     renderDests();
+                    refreshButtons();
                     if (!isLive()) prepare();
                 })
                 .setNeutralButton("Forget key", (x, w) -> { dests.forget(d.preset); renderDests(); })
@@ -1155,6 +1232,7 @@ final class LiveStudio implements LiveChat.Listener {
     void release() {
         if (isLive()) stopLive("app closed");
         chat.stopAll();
+        connect.release();
         releaseMedia();
         camera.release();
         main.removeCallbacksAndMessages(null);
