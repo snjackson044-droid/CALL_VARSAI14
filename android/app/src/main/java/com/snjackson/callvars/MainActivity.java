@@ -1631,7 +1631,9 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         }
 
         TextView t = new TextView(this);
-        t.setText(e.text);
+        // 4.4.8: long structured answers: Markdown is drawn (headings, bullets, bold, code) and never cut short.
+        boolean md = !me && ChatMarkdown.looksLike(e.text);
+        t.setText(md ? ChatMarkdown.render(e.text) : e.text);
         t.setTextSize(15);
         t.setTextIsSelectable(true);
         t.setTextColor(me ? Color.WHITE : 0xFF111111);
@@ -1646,7 +1648,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         wrap.addView(t, lp);
         if (ChatLinks.hasLinks(e.text) && features != null) {
             // 4.3.1: tappable links and hyperlinks (tap: in-app browser; long-press: Chrome / copy / share) with rich previews.
-            ChatLinks.bind(t, e.text, me, features.web::openBrowser);
+            ChatLinks.bind(t, md ? ChatMarkdown.plain(e.text) : e.text, me, features.web::openBrowser);
             java.util.List<String[]> links = ChatLinks.links(e.text);
             t.setOnLongClickListener(v -> { ChatLinks.longPressMenu(this, e.text, links, () -> copyText("message", e.text)); return true; });
             ChatLinks.addPreviews(this, wrap, e.text, features.web.web, features.web::openBrowser);
