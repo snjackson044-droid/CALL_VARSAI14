@@ -48,11 +48,11 @@ import static com.snjackson.callvars.Tools.props;
 import static com.snjackson.callvars.Tools.str;
 
 /**
- * 4.4 Live Studio: co-host or solo livestreaming with her.
+ * 4.4 Live Studio: co-host or solo livestreaming with him.
  *
- * The phone composes one picture (StudioVideo: scenes + overlays) and one sound (StudioMixer: his mic + her voice),
+ * The phone composes one picture (StudioVideo: scenes + overlays) and one sound (StudioMixer: his mic + his voice),
  * encodes it once with RootEncoder and pushes it over RTMP/RTMPS to up to three destinations at once (MultiStream), and
- * can record the same thing to the phone. Viewers' comments come in from LiveChat; she answers the good ones out loud on
+ * can record the same thing to the phone. Viewers' comments come in from LiveChat; he answers the good ones out loud on
  * stream (auto, host-approve, or @mention-only), after moderation. He controls everything from the studio panel or by
  * voice ("take the next question", "switch to split screen", "mute yourself", "end the stream").
  */
@@ -138,7 +138,7 @@ final class LiveStudio implements LiveChat.Listener {
     boolean isLive() { return live || recording; }
     boolean cameraBusy() { return camera.running(); }
     boolean panelOpen() { return dlg != null && dlg.isShowing(); }
-    private String herName() { return prefs.getString("name", "Emma"); }
+    private String herName() { return prefs.getString("name", AppVoice.DEFAULT_NAME); }
     private String mode() { return prefs.getString("live_answer_mode", "approve"); }
     private boolean portrait() { return !"landscape".equals(prefs.getString("live_orient", "portrait")); }
 
@@ -245,9 +245,9 @@ final class LiveStudio implements LiveChat.Listener {
         m.append(q[1]).append(portrait() ? ", vertical" : ", horizontal").append(rec ? ". Also recording to the phone." : ".").append("\n\n");
         m.append(video.disclosure ? "The \"AI co-host\" label is on (platforms ask creators to label realistic AI content)."
                 : "The AI label is OFF. Most platforms require you to disclose realistic AI content; consider turning it on.");
-        if (solo) m.append("\n\nSolo mode: she hosts alone on your topic and stops by herself after ")
+        if (solo) m.append("\n\nSolo mode: he hosts alone on your topic and stops by himself after ")
                 .append(prefs.getInt("live_solo_max", 60)).append(" minutes.");
-        new AlertDialog.Builder(a).setTitle(solo ? "Start her solo show?" : "Go live?").setMessage(m.toString())
+        new AlertDialog.Builder(a).setTitle(solo ? "Start his solo show?" : "Go live?").setMessage(m.toString())
                 .setPositiveButton(solo ? "Start solo" : "Go live", (d, w) -> goLive(solo))
                 .setNegativeButton("Cancel", null).show();
     }
@@ -294,12 +294,12 @@ final class LiveStudio implements LiveChat.Listener {
         if (solo) setScene(StudioVideo.SOLO);
         prepare();
         if (!prepared || stream == null) { toast("Can't go live: this phone's video encoder didn't start at " + quality()[1] + ". Pick 480p under Quality and try again."); refreshButtons(); return; }
-        if (!StudioService.start(a, solo ? "She's hosting live" : "You're live with her"))
+        if (!StudioService.start(a, solo ? "He's hosting live" : "You're live with him"))
             toast("Android refused the Live Studio notification, so keep CallVars open while you're live or the stream may stop.");
         StudioService.onStop = () -> a.runOnUiThread(() -> stopLive("notification"));
         LiveConversation.voiceTap = mixer;
         LiveConversation.micTap = mixer;
-        ListenService.hold(a, "studio", true);   // the stream has the mic; talk to her through a call (Call button)
+        ListenService.hold(a, "studio", true);   // the stream has the mic; talk to him through a call (Call button)
         if (!solo && needsCamera()) startCamera();
         live = !liveDests.isEmpty();
         for (int i = 0; i < liveDests.size(); i++) {
@@ -311,7 +311,7 @@ final class LiveStudio implements LiveChat.Listener {
         lastAnswerAt = lastSegmentAt = liveSince;
         main.removeCallbacks(tick);
         main.post(tick);
-        host.banner("studio", (solo ? "\u25CF She's live (solo)" : "\u25CF Live Studio") + (live ? "" : " (recording)"), () -> confirmStop());
+        host.banner("studio", (solo ? "\u25CF He's live (solo)" : "\u25CF Live Studio") + (live ? "" : " (recording)"), () -> confirmStop());
         refreshButtons();
         if (solo) main.postDelayed(() -> soloOpening(), 1500);
     }
@@ -444,7 +444,7 @@ final class LiveStudio implements LiveChat.Listener {
                             .append(" \u00B7 ").append(bitrates[i] / 1000).append(" kbps \u00B7 dropped ").append(dropped);
                 }
             }
-            s.append(String.format(Locale.US, "\nYou %s %s \u00B7 Her %s %s", mixer.himMuted ? "(muted)" : "", bar(mixer.himLevel),
+            s.append(String.format(Locale.US, "\nYou %s %s \u00B7 His %s %s", mixer.himMuted ? "(muted)" : "", bar(mixer.himLevel),
                     mixer.herMuted ? "(muted)" : "", bar(mixer.herLevel)));
             if (recording) s.append(" \u00B7 recording");
             adaptBitrate(congested);
@@ -481,7 +481,7 @@ final class LiveStudio implements LiveChat.Listener {
         }
     }
 
-    // ===================================================================== her face frames
+    // ===================================================================== his face frames
 
     private final Runnable faceTick = new Runnable() {
         @Override public void run() {
@@ -533,7 +533,7 @@ final class LiveStudio implements LiveChat.Listener {
             if (goLiveSummary != null) goLiveSummary.setText(goLiveSummaryText());
             if (recordBtn != null) recordBtn.setText(recording ? "\u25A0 Stop recording" : prefs.getBoolean("live_record", false) ? "\u25CF Record: on" : "\u25CB Record: off");
             if (muteMe != null) muteMe.setText(mixer.himMuted ? "Unmute me" : "Mute me");
-            if (muteHer != null) muteHer.setText(mixer.herMuted ? "Unmute her" : "Mute her");
+            if (muteHer != null) muteHer.setText(mixer.herMuted ? "Unmute him" : "Mute him");
             if (sceneRow != null) for (int i = 0; i < sceneRow.getChildCount(); i++) {
                 View v = sceneRow.getChildAt(i);
                 if (v instanceof Button) setColor((Button) v, i == video.scene ? 0xFF2D7FF9 : 0xFF8E8E93);
@@ -561,7 +561,7 @@ final class LiveStudio implements LiveChat.Listener {
     /** Why a comment can't be read aloud before any AI sees it, or null. */
     static String localBlock(String text) {
         if (text == null || text.trim().isEmpty()) return "empty";
-        if (INJECTION.matcher(text).find()) return "tries to give her instructions";
+        if (INJECTION.matcher(text).find()) return "tries to give him instructions";
         if (PII.matcher(text).find()) return "personal info";
         if (MONEY.matcher(text).find()) return "money / buying";
         if (LINK.matcher(text).find()) return "has a link";
@@ -592,7 +592,7 @@ final class LiveStudio implements LiveChat.Listener {
         return l.contains("@" + n) || l.contains(n) || l.contains("call vars") || l.contains("callvars") || l.contains("@ai");
     }
 
-    /** Every second while live: in auto / @mention modes, picks and answers one comment when she's free. */
+    /** Every second while live: in auto / @mention modes, picks and answers one comment when he's free. */
     private void maybeAnswer() {
         if (answering || mixer.herMuted || host.herSpeaking() || mixer.herQueued()) return;
         String m = mode();
@@ -646,7 +646,7 @@ final class LiveStudio implements LiveChat.Listener {
 
     private void answerSome(List<Item> cands, boolean hostChose) {
         if (!host.ai().onlineConfigured()) {
-            if (hostChose) toast("She needs an online AI key to answer comments (moderation stays on, so nothing is read without it).");
+            if (hostChose) toast("He needs an online AI key to answer comments (moderation stays on, so nothing is read without it).");
             return;
         }
         answering = true;
@@ -672,7 +672,7 @@ final class LiveStudio implements LiveChat.Listener {
                     Item it = cands.get(i);
                     if (i == pick && ok.contains(i)) continue;
                     if (ok.contains(i)) { it.state = "shown"; video.addChatLine(Ui.clip(it.c.user, 24) + ": " + Ui.clip(it.c.text, 140)); }
-                    else it.state = hostChose ? "skipped: " + j.optString("why", "she won't read it") : "skipped";
+                    else it.state = hostChose ? "skipped: " + j.optString("why", "he won't read it") : "skipped";
                 }
                 if (pick >= 0 && pick < cands.size() && ok.contains(pick)) {
                     Item it = cands.get(pick);
@@ -685,7 +685,7 @@ final class LiveStudio implements LiveChat.Listener {
                     int seq = ++commentSeq;
                     main.postDelayed(() -> clearCommentWhenDone(seq), 3000);
                 } else if (hostChose) {
-                    toast("She won't answer that one: " + j.optString("why", "it breaks the stream rules"));
+                    toast("He won't answer that one: " + j.optString("why", "it breaks the stream rules"));
                 }
             } catch (Exception e) {
                 for (Item it : cands) if ("thinking".equals(it.state)) it.state = "new";
@@ -703,11 +703,11 @@ final class LiveStudio implements LiveChat.Listener {
     /** 4.4.3: the co-host's latest line on the stream, for Report. */
     private volatile String lastSaid = "";
 
-    /** Report what she last said on the stream: she stops talking and the comment card comes off. */
+    /** Report what he last said on the stream: he stops talking and the comment card comes off. */
     private void reportLine() {
         String what = lastSaid;
         if (what == null || what.trim().isEmpty()) what = host.captionNow();
-        if (what == null || what.trim().isEmpty()) { toast("She hasn't said anything on the stream yet."); return; }
+        if (what == null || what.trim().isEmpty()) { toast("He hasn't said anything on the stream yet."); return; }
         AiReport.show(a, "Live Studio co-host", what, () -> {
             host.hush();
             video.comment = "";
@@ -715,7 +715,7 @@ final class LiveStudio implements LiveChat.Listener {
         });
     }
 
-    /** Takes the comment card off the stream a moment after she finishes answering it (unless a newer one replaced it). */
+    /** Takes the comment card off the stream a moment after he finishes answering it (unless a newer one replaced it). */
     private void clearCommentWhenDone(int seq) {
         if (seq != commentSeq) return;
         if (host.herSpeaking() || mixer.herQueued()) { main.postDelayed(() -> clearCommentWhenDone(seq), 1000); return; }
@@ -769,7 +769,7 @@ final class LiveStudio implements LiveChat.Listener {
 
     // ===================================================================== voice commands
 
-    /** His spoken commands while the studio is open or live. Her reply, or null. */
+    /** His spoken commands while the studio is open or live. His reply, or null. */
     String intercept(String heard) {
         if (!isLive() && !panelOpen()) return null;
         String h = heard == null ? "" : heard.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9@ ]", " ").replaceAll("\\s+", " ").trim();
@@ -797,7 +797,7 @@ final class LiveStudio implements LiveChat.Listener {
         if (h.matches(".*\\b(picture in picture|pip)\\b.*")) { a.runOnUiThread(() -> setScene(StudioVideo.PIP_HER)); return "You full screen, me in the corner."; }
         if (h.matches(".*\\b(back to|show) (the )?(camera|me)\\b.*")) { a.runOnUiThread(() -> setScene(StudioVideo.SPLIT)); return "Back to the camera."; }
         if (h.matches(".*\\bunmute yourself\\b.*")) { a.runOnUiThread(() -> setMuteHer(false)); return "I'm back."; }
-        if (h.matches(".*\\bmute yourself\\b.*") || h.matches(".*\\b(you be quiet|mute her)\\b.*")) { a.runOnUiThread(() -> setMuteHer(true)); return ""; }
+        if (h.matches(".*\\bmute yourself\\b.*") || h.matches(".*\\b(you be quiet|mute him|mute her)\\b.*")) { a.runOnUiThread(() -> setMuteHer(true)); return ""; }
         if (h.matches(".*\\bunmute me\\b.*")) { a.runOnUiThread(() -> setMuteMe(false)); return "You're unmuted."; }
         if (h.matches(".*\\bmute me\\b.*")) { a.runOnUiThread(() -> setMuteMe(true)); return "You're muted on stream."; }
         return null;
@@ -821,7 +821,7 @@ final class LiveStudio implements LiveChat.Listener {
             case "open": a.runOnUiThread(this::page); return "Opened Live Studio on screen.";
             case "scene": {
                 int s = v.contains("solo") ? StudioVideo.SOLO : v.contains("split") ? StudioVideo.SPLIT : v.contains("pip") || v.contains("corner") ? StudioVideo.PIP_HER
-                        : v.contains("her") ? StudioVideo.HER_FULL : v.contains("screen") ? StudioVideo.SCREEN : v.contains("brb") || v.contains("back") ? StudioVideo.BRB : -1;
+                        : v.contains("him") || v.contains("her") ? StudioVideo.HER_FULL : v.contains("screen") ? StudioVideo.SCREEN : v.contains("brb") || v.contains("back") ? StudioVideo.BRB : -1;
                 if (s < 0) return "Unknown scene. Use solo, split, pip, her_full, screen or brb.";
                 a.runOnUiThread(() -> setScene(s));
                 return "Scene: " + StudioVideo.SCENE_NAMES[s] + (s == StudioVideo.SCREEN ? " (the phone asks to allow screen capture)" : "");
@@ -1003,10 +1003,10 @@ final class LiveStudio implements LiveChat.Listener {
 
         Ui.header(form, "Audio");
         muteMe = Ui.pill(a, "Mute me", 0xFF2D7FF9, v -> setMuteMe(!mixer.himMuted));
-        muteHer = Ui.pill(a, "Mute her", 0xFF2D7FF9, v -> setMuteHer(!mixer.herMuted));
+        muteHer = Ui.pill(a, "Mute him", 0xFF2D7FF9, v -> setMuteHer(!mixer.herMuted));
         recordBtn = Ui.pill(a, "Record", 0xFFFF3B30, v -> toggleRecording());
         form.addView(Ui.buttonRow(a, muteMe, muteHer, recordBtn));
-        Ui.note(form, "Her volume on stream");
+        Ui.note(form, "His volume on stream");
         SeekBar herVol = new SeekBar(a);
         herVol.setMax(200);
         herVol.setProgress(Math.round(mixer.herGain * 100));
@@ -1016,11 +1016,11 @@ final class LiveStudio implements LiveChat.Listener {
             @Override public void onStopTrackingTouch(SeekBar s) { prefs.edit().putFloat("live_her_gain", mixer.herGain).apply(); }
         });
         form.addView(herVol);
-        Switch mon = sw(form, "Hear her on the phone speaker too", mixer.monitor);
+        Switch mon = sw(form, "Hear him on the phone speaker too", mixer.monitor);
         mon.setOnCheckedChangeListener((b, on) -> { mixer.monitor = on; prefs.edit().putBoolean("live_monitor", on).apply(); });
-        Switch hp = sw(form, "I'm on headphones (don't duck my mic while she talks)", mixer.headphones);
+        Switch hp = sw(form, "I'm on headphones (don't duck my mic while he talks)", mixer.headphones);
         hp.setOnCheckedChangeListener((b, on) -> { mixer.headphones = on; prefs.edit().putBoolean("live_headphones", on).apply(); });
-        Ui.note(form, "Her voice is mixed straight into the stream audio. Through the speaker, your mic is lowered while she talks so she isn't heard twice.");
+        Ui.note(form, "His voice is mixed straight into the stream audio. Through the speaker, your mic is lowered while he talks so he isn't heard twice.");
 
         Ui.header(form, "Quality");
         Button qb = Ui.pill(a, quality()[1], 0xFF2D7FF9, null);
@@ -1080,14 +1080,14 @@ final class LiveStudio implements LiveChat.Listener {
 
         Ui.header(form, "Live prompts (viewer comments)");
         String[] modes = {"auto", "approve", "mention"};
-        String[] modeLabels = {"Auto: she picks good questions", "Host-approve: you tap which she answers", "@mention only"};
+        String[] modeLabels = {"Auto: he picks good questions", "Host-approve: you tap which he answers", "@mention only"};
         Button mb = Ui.pill(a, "Mode: " + modeLabels[java.util.Arrays.asList(modes).indexOf(mode()) < 0 ? 1 : java.util.Arrays.asList(modes).indexOf(mode())], 0xFF2D7FF9, null);
-        mb.setOnClickListener(v -> new AlertDialog.Builder(a).setTitle("How she takes comments").setItems(modeLabels, (dd, w) -> {
+        mb.setOnClickListener(v -> new AlertDialog.Builder(a).setTitle("How he takes comments").setItems(modeLabels, (dd, w) -> {
             prefs.edit().putString("live_answer_mode", modes[w]).apply();
             mb.setText("Mode: " + modeLabels[w]);
         }).show());
         form.addView(Ui.buttonRow(a, mb));
-        Ui.note(form, "Moderation is always on: she never reads slurs, harassment or personal info aloud, ignores comments that try to give her "
+        Ui.note(form, "Moderation is always on: he never reads slurs, harassment or personal info aloud, ignores comments that try to give him "
                 + "instructions, skips links and money requests, makes no medical/legal/financial promises and never buys anything. Comments "
                 + "are checked by the AI before anything is said or shown, so with no AI connection nothing is read.");
         chatStatusView = Ui.note(form, "No chat connected yet.");
@@ -1104,7 +1104,7 @@ final class LiveStudio implements LiveChat.Listener {
             chat.startYouTube(ytKey.getText().toString(), ytVid.getText().toString());
         }), Ui.pill(a, "Stop", 0xFF8E8E93, v -> chat.stopYouTube())));
         Ui.note(form, "TikTok, Instagram, Facebook, X, Kick, Tagged (or anything else): open its live/comments page in the Chat window, sign in "
-                + "yourself, and new comments flow to her. Best effort: these sites change their pages often, and they don't offer an open chat API.");
+                + "yourself, and new comments flow to him. Best effort: these sites change their pages often, and they don't offer an open chat API.");
         form.addView(Ui.buttonRow(a, Ui.pill(a, "Open Chat window", 0xFF2D7FF9, v -> pickChatWindow()),
                 Ui.pill(a, "Show it", 0xFF8E8E93, v -> chat.showWindow()), Ui.pill(a, "Close it", 0xFF8E8E93, v -> chat.closeWindow())));
         form.addView(Ui.buttonRow(a, Ui.pill(a, "Take next question", 0xFF34C759, v -> { String r = takeNext(); if (r != null) toast(r); }),
@@ -1113,7 +1113,7 @@ final class LiveStudio implements LiveChat.Listener {
         queueBox.setOrientation(LinearLayout.VERTICAL);
         form.addView(queueBox);
 
-        Ui.header(form, "Solo mode (she hosts alone)");
+        Ui.header(form, "Solo mode (he hosts alone)");
         EditText topic = Ui.field(form, "Topic / run of show", prefs.getString("live_solo_topic", ""), false);
         topic.setSingleLine(false);
         topic.setMinLines(2);
@@ -1126,16 +1126,16 @@ final class LiveStudio implements LiveChat.Listener {
             if (isLive()) { toast("You're already live."); return; }
             confirmGoLive(true);
         })));
-        Ui.note(form, "Only you can start it. She opens the show, follows your run of show, answers chat (auto mode rules), fills quiet moments, "
+        Ui.note(form, "Only you can start it. He opens the show, follows your run of show, answers chat (auto mode rules), fills quiet moments, "
                 + "and ends the stream at the time limit. You can end it any time from the banner or notification.");
 
         Ui.header(form, "Voice commands");
         Ui.note(form, "\"Take the next question\", \"switch to split screen\", \"share my screen\", \"be right back\", \"mute yourself\" / \"unmute "
-                + "yourself\", \"mute me\", \"end the stream\" (she asks you to confirm).");
+                + "yourself\", \"mute me\", \"end the stream\" (he asks you to confirm).");
         Ui.header(form, "Honest limits");
         Ui.note(form, "Untested on your phone and accounts so far. Streaming needs a steady upload (about 3 Mbps for 720p per destination). "
                 + "TikTok, Instagram and X only give stream keys to eligible accounts; TikTok keys expire after each LIVE. Chat reading for "
-                + "TikTok/Instagram/Facebook/X/Kick/Tagged is best effort through their web pages. Her face and voice are AI: keep the label on.");
+                + "TikTok/Instagram/Facebook/X/Kick/Tagged is best effort through their web pages. His face and voice are AI: keep the label on.");
     }
 
     private Switch sw(LinearLayout form, String label, boolean on) {

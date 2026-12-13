@@ -11,7 +11,7 @@ import android.view.WindowManager;
 import android.widget.Toast;
 
 /**
- * VR mode: her face side by side for a Cardboard-style headset, driven by the VREngine, while the voice call keeps
+ * VR mode: his face side by side for a Cardboard-style headset, driven by the VREngine, while the voice call keeps
  * going. On a Meta Quest the app itself runs as a 2D panel; this mode is for phone-in-headset viewers.
  */
 final class VrMode {
@@ -36,7 +36,7 @@ final class VrMode {
     void start() {
         if (running()) return;
         if (onQuest(a)) {
-            Toast.makeText(a, "On Meta Quest she's already in front of you as a panel; side-by-side mode is for phone headsets.",
+            Toast.makeText(a, "On Meta Quest he's already in front of you as a panel; side-by-side mode is for phone headsets.",
                     Toast.LENGTH_LONG).show();
         }
         oldOrientation = a.getRequestedOrientation();

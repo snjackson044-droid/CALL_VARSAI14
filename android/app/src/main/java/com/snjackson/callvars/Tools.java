@@ -98,6 +98,11 @@ final class Tools {
                         + "front = the user and the room behind them). Use when they ask what you see, to read something, or about their environment.",
                 props("camera", str("back or front"), "question", str("What to look for, optional")), (String[]) null));
         t.put(fn("where_am_i", "The phone's GPS position (from satellites), accuracy and street address.", props(), (String[]) null));
+        // 4.4.8: the app's own diagnostics (no keys, no conversation text), so troubleshooting starts from facts.
+        t.put(fn("app_diagnostics", "This app's live diagnostics report: app and Android version, phone model, microphone permission, "
+                + "working mic source and order, audio mode / speaker / mic mute / call volume, Bluetooth route, speech recognizers, "
+                + "always-listening state, AI provider and models, and the recent redacted event log (mic, recognizer and AI errors). "
+                + "Use it before troubleshooting anything about this app, calls, the mic, voice, keys or connections.", props(), (String[]) null));
         t.put(fn("ask_ai", "Ask another AI for a second opinion or help: chatgpt (OpenAI) or gemini (Google). Say whose answer it is.",
                 props("which", str("chatgpt or gemini"), "question", str("The full question, with any context it needs")),
                 "which", "question"));
@@ -178,6 +183,7 @@ final class Tools {
                 case "show_code": return showCode(a);
                 case "look_around": return codeSink.look(a.optString("camera", "back"), a.optString("question", ""));
                 case "where_am_i": return whereAmI();
+                case "app_diagnostics": return MicDoctor.redactSaved(ctx, MicDoctor.diagnostics(ctx));
                 case "ask_ai": return codeSink.askAi(a.optString("which", "chatgpt"), a.getString("question"));
                 case "create_image": return codeSink.createImage(a.getString("prompt"), a.optString("style", ""), a.optString("size", ""));
                 case "show_image": {

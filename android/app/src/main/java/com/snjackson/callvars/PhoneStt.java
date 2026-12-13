@@ -45,7 +45,7 @@ final class PhoneStt {
     static String transcribePcm(Context c, short[] pcm, long timeoutMs) {
         if (!canTakeRecordedAudio(c) || pcm == null || pcm.length == 0) return null;
         // 4.4.4: timeoutMs is the budget for the whole call, not per try. Before, an on-device try that timed out was
-        // followed by a full-length online try, so a call turn could hang for twice the timeout before she answered.
+        // followed by a full-length online try, so a call turn could hang for twice the timeout before he answered.
         long deadline = System.currentTimeMillis() + timeoutMs;
         String lang = java.util.Locale.getDefault().toLanguageTag();
         String r = null;

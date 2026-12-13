@@ -11,7 +11,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 
 /**
- * She can propose a change to her own source code: a new branch on the repo the user configured in Settings (their own
+ * He can propose a change to his own source code: a new branch on the repo the user configured in Settings (their own
  * fork; 4.4.3: there is no default repo, so it's off until they set one) and a DRAFT pull request, through the user's
  * GitHub token, only after the user approves the exact change on screen.
  * Nothing is merged, released or installed: a person reviews and merges it, and Play delivers the build.
@@ -43,7 +43,7 @@ final class SelfChange {
     String propose(JSONObject args) throws Exception {
         final String REPO = repo(a);
         if (REPO.isEmpty())
-            return "Self-change isn't set up. The user can enter their own fork (owner/name) in Settings > Accounts > Repo for her "
+            return "Self-change isn't set up. The user can enter their own fork (owner/name) in Settings > Accounts > Repo for his "
                     + "proposed code changes, plus a GitHub token. Nothing was sent.";
         String title = args.optString("title", "").trim();
         String summary = args.optString("summary", "").trim();
@@ -63,7 +63,7 @@ final class SelfChange {
             list.append("• ").append(path).append(" (").append(f.optString("content", "").length()).append(" chars)\n");
         }
         String branch = "ai-proposal-" + System.currentTimeMillis() / 1000;
-        boolean ok = Approvals.ask(a, "Propose a change to her own code?",
+        boolean ok = Approvals.ask(a, "Propose a change to his own code?",
                 "Repo: " + REPO + "\nNew branch: " + branch + "\nDraft pull request: " + title + "\n\nFiles:\n" + list
                         + "\n" + (summary.isEmpty() ? "" : summary + "\n\n")
                         + "Nothing is merged or installed. You review the draft pull request on GitHub.",

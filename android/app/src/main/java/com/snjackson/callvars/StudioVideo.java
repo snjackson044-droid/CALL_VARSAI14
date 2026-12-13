@@ -24,15 +24,15 @@ import java.util.List;
 
 /**
  * 4.4 Live Studio picture: a RootEncoder video source that draws the studio scene with a Canvas onto the encoder's
- * surface, about 30 times a second. Scenes: her face alone, split with his camera, picture-in-picture either way, his
- * shared screen with her in the corner, and a Be-right-back card. Overlays: title / lower third, the comment she is
+ * surface, about 30 times a second. Scenes: his face alone, split with his camera, picture-in-picture either way, his
+ * shared screen with him in the corner, and a Be-right-back card. Overlays: title / lower third, the comment he is
  * answering, a few recent (already moderated) chat lines, and the "AI co-host" disclosure badge.
  *
- * Inputs are just the latest bitmaps (her face, his front camera, the shared screen), set from other threads.
+ * Inputs are just the latest bitmaps (his face, his front camera, the shared screen), set from other threads.
  */
 final class StudioVideo extends VideoSource {
     static final int SOLO = 0, SPLIT = 1, PIP_HER = 2, HER_FULL = 3, SCREEN = 4, BRB = 5;
-    static final String[] SCENE_NAMES = {"Solo (her)", "Co-host split", "You + her corner", "Her + you corner", "Screen share", "Be right back"};
+    static final String[] SCENE_NAMES = {"Solo (him)", "Co-host split", "You + his corner", "Him + you corner", "Screen share", "Be right back"};
 
     volatile int scene = SPLIT;
     volatile Bitmap face, cam, screen;
@@ -57,7 +57,7 @@ final class StudioVideo extends VideoSource {
 
     void clearChat() { synchronized (chat) { chat.clear(); } }
 
-    /** Size of the rectangle her face fills in the current scene, so the face can be drawn at that shape. */
+    /** Size of the rectangle his face fills in the current scene, so the face can be drawn at that shape. */
     int[] faceSize() {
         int w = Math.max(2, getWidth()), h = Math.max(2, getHeight());
         RectF r = herRect(w, h);
@@ -147,13 +147,13 @@ final class StudioVideo extends VideoSource {
         Bitmap f = face, k = cam, sc = screen;
         switch (scene) {
             case SOLO: case HER_FULL:
-                drawCover(c, f, new RectF(0, 0, w, h), "Her face is loading");
+                drawCover(c, f, new RectF(0, 0, w, h), "His face is loading");
                 if (scene == HER_FULL) drawPip(c, k, pip(w, h), "Camera off");
                 break;
             case SPLIT: {
                 RectF a = portrait ? new RectF(0, 0, w, h / 2f) : new RectF(0, 0, w / 2f, h);
                 RectF b = portrait ? new RectF(0, h / 2f, w, h) : new RectF(w / 2f, 0, w, h);
-                drawCover(c, f, a, "Her face is loading");
+                drawCover(c, f, a, "His face is loading");
                 drawCover(c, k, b, "Your camera is off");
                 paint.setColor(0x33FFFFFF);
                 if (portrait) c.drawRect(0, h / 2f - 2, w, h / 2f + 2, paint); else c.drawRect(w / 2f - 2, 0, w / 2f + 2, h, paint);
@@ -277,7 +277,7 @@ final class StudioVideo extends VideoSource {
                 y += l.getHeight() + 3 * u;
             }
         }
-        // The comment she's answering (card above the lower third).
+        // The comment he's answering (card above the lower third).
         String cm = comment;
         float bottom = h - 4 * u;
         if (showTitle && title != null && !title.isEmpty() && scene != BRB) {

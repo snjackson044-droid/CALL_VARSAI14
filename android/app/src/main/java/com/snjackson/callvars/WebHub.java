@@ -17,7 +17,7 @@ import static com.snjackson.callvars.Tools.props;
 import static com.snjackson.callvars.Tools.str;
 
 /**
- * 4.3.1 "browse the internet": web search and page reading, the in-app browser she can drive, link cards in chat, and
+ * 4.3.1 "browse the internet": web search and page reading, the in-app browser he can drive, link cards in chat, and
  * Investigate mode. Adds their AI tools, prompt notes, Settings fields and voice commands.
  */
 final class WebHub {
@@ -135,7 +135,7 @@ final class WebHub {
                 + "\"I put the link in chat\"." + investigate.promptNote() + browser.state();
     }
 
-    /** Spoken commands handled on the phone: "open the browser", "open investigate". Her reply, or null. */
+    /** Spoken commands handled on the phone: "open the browser", "open investigate". His reply, or null. */
     String intercept(String heard) {
         String h = heard == null ? "" : heard.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9 .]", " ").replaceAll("\\s+", " ").trim();
         if (h.split(" ").length > 8) return null;

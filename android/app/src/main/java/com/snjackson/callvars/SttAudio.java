@@ -14,7 +14,7 @@ import java.util.Locale;
  *   sits near -3 dBFS, with a soft limiter so it never clips, and a lower gain cap on near-silence so hiss isn't pumped up.
  * - {@link #wav}: the WAV header always built from the real rate / channels / bit depth; {@link #parseWav} reads one back.
  * - {@link Agc}: a gentle streaming gain for the offline wake word (Vosk hears quiet raw audio badly).
- * - {@link #last}: the exact audio last sent to a recognizer, for "Play what she heard" and Copy diagnostics.
+ * - {@link #last}: the exact audio last sent to a recognizer, for "Play what he heard" and Copy diagnostics.
  */
 final class SttAudio {
     static final int RATE = 16000;
@@ -296,7 +296,7 @@ final class SttAudio {
         double gainDb() { return gainDb; }
     }
 
-    // ---------- what she heard last ----------
+    // ---------- what he heard last ----------
 
     /** The exact audio last sent to a recognizer, and how it went. No transcript text (diagnostics stay private). */
     static final class Heard {

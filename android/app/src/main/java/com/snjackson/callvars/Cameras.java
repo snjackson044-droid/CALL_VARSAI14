@@ -76,7 +76,7 @@ final class Cameras {
             + "all of them; its README lists which. Don't forward its ports to the internet.\n\n"
             + "Either way, the phone needs to be on the same home network (or a VPN to it).\n\n"
             + "3. Sign in to Wyze (new in 3.9, optional): on the Wyze cameras page, with your Wyze email and password plus an API "
-            + "Key ID and API Key you create at developer-api-console.wyze.com, she lists all your Wyze cameras (online or not) "
+            + "Key ID and API Key you create at developer-api-console.wyze.com, he lists all your Wyze cameras (online or not) "
             + "and their latest motion and person events with snapshots and clips, and can describe them. Live video still comes "
             + "through RTSP or a bridge; otherwise Watch live opens the Wyze app.";
 
@@ -520,7 +520,7 @@ final class Cameras {
     }
 
     private void askAbout(CameraStore.Cam cam, Bitmap frame) {
-        if (!host.ai().configured()) { Toast.makeText(a, "Add an AI key in Settings so she can see", Toast.LENGTH_LONG).show(); return; }
+        if (!host.ai().configured()) { Toast.makeText(a, "Add an AI key in Settings so he can see", Toast.LENGTH_LONG).show(); return; }
         if (frame == null) { Toast.makeText(a, "No picture yet", Toast.LENGTH_SHORT).show(); return; }
         host.status("Looking at " + cam.name + "…");
         new Thread(() -> {

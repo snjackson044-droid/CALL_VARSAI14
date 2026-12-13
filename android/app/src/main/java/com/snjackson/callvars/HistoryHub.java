@@ -145,7 +145,7 @@ final class HistoryHub {
         if (c == null) return;
         db.resume(id);
         resumer.resume(id, c.title, db.messages(id));
-        toast("Resumed \u201C" + c.title + "\u201D. She remembers it; keep talking.");
+        toast("Resumed \u201C" + c.title + "\u201D. He remembers it; keep talking.");
     }
 
     // ---------- Ideas notebook ----------

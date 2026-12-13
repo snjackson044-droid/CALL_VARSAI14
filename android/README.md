@@ -1,6 +1,6 @@
 # Call_Vars AI14 for Android
 
-A FaceTime-style live call with an Emma-style AI:
+A FaceTime-style live call with CallVars, a male AI (he / him, one male voice):
 
 - **Live face**: record two 10-second clips of yourself in the app (Face > listening clip, talking clip). The app loops
   them and switches to the talking clip while the AI speaks. Or use a photo, which breathes, blinks, nods and lip-syncs.
@@ -9,10 +9,30 @@ A FaceTime-style live call with an Emma-style AI:
   location), your phone's calendars (synced Google Calendar included), email (IMAP/SMTP with an app password),
   GitHub (personal access token), and the Call_Vars equation engine (same C++ code, via JNI).
 - **Brain**: knows you and your projects, learns your GitHub repos, remembers facts from every call (edit them under Brain).
-- **Settings** (full screen): voice, speed, her volume, call and media volume, permission switches with Allow buttons, what she may do on her own, AI service, accounts, her workspace.
-- **+**: share a photo, video (frames + transcribed audio), audio (transcribed), or file with her.
-- **Code workspace**: she writes files, runs JavaScript to test them, and opens HTML she builds full screen.
+- **Settings** (full screen): voice, speed, his volume, call and media volume, permission switches with Allow buttons, what he may do on his own, AI service, accounts, his workspace.
+- **+**: share a photo, video (frames + transcribed audio), audio (transcribed), or file with him.
+- **Code workspace**: he writes files, runs JavaScript to test them, and opens HTML he builds full screen.
 - It asks before sending email, adding events, filing issues or committing files.
+
+## New in 4.4.8: one male voice, no phantom "didn't understand", deeper answers
+
+- **CallVars is a man with one male voice.** Every spoken line (answers, errors, prompts, calls, guides, glasses, studio
+  voiceovers) goes through `AppVoice`: one engine (Google TTS when installed) and one male voice, the male one picked in
+  Settings or else the best installed male voice for the phone's language, saved as `phone_voice`. No male voice on the
+  phone: the default voice at a lower pitch. Female voices are gone from the picker, saved female choices are cleared, and
+  the old default name "Emma" becomes "CallVars". The saved voice now applies from app start (typed chat included), not
+  only after a call starts. App text and the persona say he / him.
+- **Never listens while speaking.** On the loudspeaker the call mic is muted while he talks and for 0.9 s after (voice
+  interrupting now needs a headset; tap to stop him on the loudspeaker); the phone recognizer starts only after his voice and
+  its echo end; the wake-word listener lets go of the mic while he speaks. Empty, garbled or his-own-voice transcripts are
+  dropped silently (no spoken "say that again"), and Gemini's "there is no speech in this audio" style replies count as
+  empty instead of being answered.
+- **Depth.** Typed chat gets expert, structured, long answers when the question calls for it (short for small talk), a high
+  output limit, and gemini-2.5-pro for real questions on Gemini (falls back to the saved model if the key can't use it).
+  Spoken replies stay conversational and are cut near 900 characters with "The full answer is in chat". "Latest / news /
+  research" questions on Gemini use Google Search grounding and list sources; without it the normal answer is used. Long
+  replies are read in pieces under the engine limit. He is an expert troubleshooter and reads the new `app_diagnostics`
+  tool (Copy diagnostics report) before troubleshooting the app.
 
 ## New in 4.4.3: Google Play policy release
 
@@ -83,7 +103,7 @@ the manifest), no new dangerous permissions. New libraries: WorkManager (daily c
 Before 4.0 conversations lived only in memory until the app closed; only learned facts were saved (brain.json). Now every
 call and typed chat line is saved (SQLite on the phone) into conversations with titles (AI-written after a call when a key
 is set), dates, search, pin, favorite and tags (Idea, Brainstorm, Store, Movie, Code, Work, Personal, To do, your own);
-store reports and Studio sessions are saved too. Resume any conversation (it goes back on screen and into her context),
+store reports and Studio sessions are saved too. Resume any conversation (it goes back on screen and into his context),
 share one or export everything as Markdown. Ideas & Brainstorms notebook ("save this idea", or the save_idea tool). Ask
 "what did we brainstorm yesterday?". Migration: the earlier learned facts become one read-only "What I remembered before 4.0" entry.
 
@@ -110,8 +130,8 @@ share one or export everything as Markdown. Ideas & Brainstorms notebook ("save 
 
 ## New in 3.9: smart glasses, response speed, Wyze
 
-Still Play-Store-safe: no new permissions, no new foreground service, no unofficial access to the glasses' app, and she
-still asks before acting for you or spending AI calls on her own.
+Still Play-Store-safe: no new permissions, no new foreground service, no unofficial access to the glasses' app, and he
+still asks before acting for you or spending AI calls on his own.
 
 ### Smart glasses (AIXcore glasses, like the gs-98 / OLOIU ECHO094 kind)
 
@@ -120,24 +140,24 @@ take photos and videos with their own button, and hand them to the phone through
 (`com.legend.smartwatch.aigadgets`) over the glasses' own Wi-Fi. They have no public SDK and no live video for other apps;
 the app doesn't touch AIXcore's private protocol.
 
-1. **Her ears and voice**: **Choose my glasses** (from your paired Bluetooth devices) and turn on **Glasses mode**. When the
-   glasses connect she says "Glasses connected" (an `AudioDeviceCallback`, no extra permission), calls with her go to the
+1. **His ears and voice**: **Choose my glasses** (from your paired Bluetooth devices) and turn on **Glasses mode**. When the
+   glasses connect he says "Glasses connected" (an `AudioDeviceCallback`, no extra permission), calls with him go to the
    glasses (the 3.6 Bluetooth routing, `setCommunicationDevice` on Android 12+), and, if you turn it on, Always listening
    hears you through the glasses' microphone (keeps the glasses in headset mode while listening, so it's off by default).
 2. **Touchpad button**: while Glasses mode is on, a `MediaSession` takes the glasses' media buttons: tap (play / pause /
-   headset hook) = talk to her, next = "what am I looking at", previous = stop talking, each changeable. Glasses mode off
+   headset hook) = talk to him, next = "what am I looking at", previous = stop talking, each changeable. Glasses mode off
    (or the glasses disconnected) means no session, so media buttons are left alone. Android sends buttons to the app that
-   played sound last; she claims them when Glasses mode turns on and whenever she speaks.
+   played sound last; he claims them when Glasses mode turns on and whenever he speaks.
 3. **See what the glasses capture**:
-   - **Share > Call_Vars AI14** from AIXcore's album (or any app): one or several photos and videos; she describes them and
+   - **Share > Call_Vars AI14** from AIXcore's album (or any app): one or several photos and videos; he describes them and
      you can ask about them (videos: frames plus the transcribed audio, the 3.6 media pipeline). A new invisible
      `ShareActivity` forwards the share into the app's own task.
    - **Watch for new glasses media** (opt-in, cost notice first): a `ContentObserver` on the gallery (the existing Photos and
      videos permission), optionally only the album AIXcore saves into, while the app or Always listening runs. Each new
      photo or video gets one AI look and a spoken description (or only a notification, if you choose), capped at 30 an hour.
    - **Voice**: "what am I looking at" / "what did my glasses just see" (`glasses_look`, newest glasses photo),
-     "open AIXcore" (`open_aixcore`), "take a picture with my glasses" (`glasses_take_picture`: she explains there's no
-     remote shutter, you press the button, and she looks at the next photo that arrives within five minutes),
+     "open AIXcore" (`open_aixcore`), "take a picture with my glasses" (`glasses_take_picture`: he explains there's no
+     remote shutter, you press the button, and he looks at the next photo that arrives within five minutes),
      `glasses_watch`, `glasses_status`.
 4. **Help** explains honestly: no live video from these glasses to other apps; photos arrive after AIXcore syncs them over the
    glasses' Wi-Fi; how to share from AIXcore or save to the gallery and pick that album.
@@ -152,10 +172,10 @@ listening) conversations.
   model you type for another service; falls back to your main model if that name doesn't work), **Balanced** (default:
   0.50 s, up to 3 sentences, your main model), **Thorough** (0.90 s, longer replies allowed, optionally a different model).
   Reply length is a spoken-length instruction to the model; code and tool calls are never cut.
-- **Start talking at her first sentence** (new default **on**): the reply is streamed (`stream: true`) and spoken sentence
+- **Start talking at his first sentence** (new default **on**): the reply is streamed (`stream: true`) and spoken sentence
   by sentence, with phone voices and AI voices (each sentence's audio is fetched while the one before plays). Services that
   don't stream fall back to the whole reply automatically.
-- **Interrupt her by talking** (default on, as before): off means she finishes and ignores the mic while she speaks.
+- **Interrupt him by talking** (default on, as before): off means he finishes and ignores the mic while he speaks.
 - **Speaking speed** slider (0.5x to 2.0x), the same setting as before, now also on the call screen.
 
 ### Wyze, easy to find
@@ -185,7 +205,7 @@ media); for Wyze, create an API key at developer-api-console.wyze.com and sign i
 ## New in 3.8: security cameras
 
 **Three dots > Security cameras** (or **Settings > Security cameras**). Still Play-Store-safe: no unofficial camera
-APIs, no new runtime permissions, and she still asks before acting for you.
+APIs, no new runtime permissions, and he still asks before acting for you.
 
 1. **RTSP / ONVIF cameras**: **+ Add camera** with the camera's `rtsp://` (or `rtsps://`) address, or **Find on Wi-Fi**,
    which sends an ONVIF WS-Discovery probe on the local network and then asks the chosen camera for its stream address
@@ -204,14 +224,14 @@ APIs, no new runtime permissions, and she still asks before acting for you.
 3. **Ring**: Ring has no public API for its video and the app doesn't use unofficial ones. **Ring** (or saying "open
    Ring") opens the Ring app, or its Google Play page if it isn't installed, and the app explains why.
 4. **AI watch** (per camera, off until you start it): every N seconds (default 10) a frame goes to your AI vision model,
-   the same call as Watch my surroundings, and she speaks, buzzes and posts a notification (with the picture) when she
+   the same call as Watch my surroundings, and he speaks, buzzes and posts a notification (with the picture) when he
    sees a person, a package, fire or smoke, a vehicle, or whatever you typed under **Watch for**. Before it starts, a
    notice shows how many AI calls it can use (up to 360 an hour per camera at 10 s); **Only ask the AI when the picture
    changes** (on by default) skips frames that look like the last one sent. It runs only while the app is open: a red
    bar and a notification with **Stop** show while it's on, the screen stays on, and it pauses when you leave the app.
    It's a helper, not an alarm system.
 5. **Voice**: "show me the front door", "what's happening on the garage camera" (one picture to the vision model),
-   "watch the driveway for the mail truck" (she tells you the AI usage, gets your yes, then you tap Start on the
+   "watch the driveway for the mail truck" (he tells you the AI usage, gets your yes, then you tap Start on the
    phone), "stop watching", "open Ring". Tools: `list_cameras`, `show_camera`, `look_at_camera`, `watch_camera`,
    `stop_camera_watch`, `open_ring`.
 
@@ -223,21 +243,21 @@ own RTSP for Wyze cameras, and have an AI key in Settings for "what's happening"
 
 ## New in 3.7
 
-Still Play-Store-safe: no Accessibility service, no QUERY_ALL_PACKAGES, no input injection, and she still asks before
+Still Play-Store-safe: no Accessibility service, no QUERY_ALL_PACKAGES, no input injection, and he still asks before
 acting for you. Speech models are downloaded as data (never code) into the app's own storage.
 
 1. **Always listening (like Alexa)**: **Settings > Always listening** (off until you turn it on; asks for the
    microphone and notifications then). Say the wake phrase, default **"Hey Call Vars"** (change it under *Wake phrase*),
-   and she answers with "Yes?" and a normal live conversation; after 30 seconds of quiet she goes back to waiting for the
+   and he answers with "Yes?" and a normal live conversation; after 30 seconds of quiet he goes back to waiting for the
    phrase. It runs as a foreground service of type *microphone* with a notification that has **Mute** and **Stop**.
    The wake phrase is heard on the phone by the free, offline [Vosk](https://alphacephei.com/vosk/) small English model
    (about 40 MB, downloaded once; the recognizer only listens for the phrase), with Android's speech recognizer as the
    fallback if the model can't load. After a restart it comes back only if you turned it on: Android 11+ doesn't let a
    service started at boot use the microphone, so there you get a **Tap to resume listening** notification instead.
-   When the app is in the background she starts talking right away; if Android has closed the app, a "Tap to talk"
-   notification appears. Battery: an always-open mic uses some battery all day, so mute it when you don't need her.
+   When the app is in the background he starts talking right away; if Android has closed the app, a "Tap to talk"
+   notification appears. Battery: an always-open mic uses some battery all day, so mute it when you don't need him.
    The same microphone service lets **Game coach** keep hearing you while the game is in front.
-2. **Voice lock**: **Settings > Voice lock > Teach her my voice** (read three short sentences). Her voice print of you is
+2. **Voice lock**: **Settings > Voice lock > Teach him my voice** (read three short sentences). The voice print of you is
    a Vosk speaker x-vector kept only on this phone (never in backups). With **Only listen to me** on, speech that doesn't
    match the active voice (cosine similarity; **Voice match strictness** slider) is ignored, for the wake phrase and in
    calls. Say **"only listen to me"** / **"listen to everyone"**, **"add a new voice"**, or **"switch to Sam's voice"**;
@@ -246,55 +266,55 @@ acting for you. Speech models are downloaded as data (never code) into the app's
 3. **Connect to AIXCore, Yo Yo and any app**: "tell AIXCore ..." hands the text to that app with a share intent aimed at
    it (or its text action, `PROCESS_TEXT`); apps that take neither open with the message copied, ready to paste. "Open
    Yo Yo" works with close spellings (AiXcore, AIX Core, Yoyo). **Settings > App shortcuts** maps any spoken name to
-   the app you pick. **Make her my assistant** asks Android to make her the default digital assistant (or opens
-   *Default apps > Digital assistant app*), so holding Home or the assistant gesture opens her.
+   the app you pick. **Make him my assistant** asks Android to make him the default digital assistant (or opens
+   *Default apps > Digital assistant app*), so holding Home or the assistant gesture opens him.
 
 New permissions in 3.7: `FOREGROUND_SERVICE_MICROPHONE`, `RECEIVE_BOOT_COMPLETED` (both listed with what they're for in
 **Settings > Review permissions**). Play Console needs the foreground-service declaration for *microphone* (Always
 listening and Game coach, both started by the user, with a notification and Stop).
 
-Setup you do once: turn on Always listening, teach her your voice if you want voice lock, add shortcuts for app names
-she mishears, and make her your digital assistant if you like.
+Setup you do once: turn on Always listening, teach him your voice if you want voice lock, add shortcuts for app names
+he mishears, and make him your digital assistant if you like.
 
 ## New in 3.6
 
 Everything here is Play-Store-safe: no Accessibility service, no QUERY_ALL_PACKAGES, no installing or running
 downloaded code, no SMS or call-log access. Each new permission is asked for only the first time its feature is
-used, and anything she does on other devices, other apps or the network asks you first.
+used, and anything he does on other devices, other apps or the network asks you first.
 
 1. **Self-upgrade**: Google Play In-App Updates checks on start and from **Settings > Check for updates** (copies not
-   installed from Play open the GitHub releases page instead). She can also *propose* a change to her own code
+   installed from Play open the GitHub releases page instead). He can also *propose* a change to his own code
    (`propose_self_change`): a new branch and a **draft** pull request on this repo, only after you say yes in the call and
    tap to approve on screen. **Settings > Review permissions** lists every permission, its state, and Allow / Open settings.
-2. **Backup**: **Settings > Backup** exports her workspace, memory, face clips and settings to a .zip (never tokens,
+2. **Backup**: **Settings > Backup** exports his workspace, memory, face clips and settings to a .zip (never tokens,
    passwords, API keys or SSH credentials) to share or save anywhere, and imports one back. Also links the
    [source code zip](https://github.com/Snjackson025/Call_VarsAI14/archive/refs/heads/master.zip).
 3. **Remote machines (SSH)**: add your own computers in **Settings > Remote machines** (host, port, user, password or
-   RSA/ECDSA private key; stored with EncryptedSharedPreferences). She shows the exact command and runs it only when you
-   tap **Run**, every time; output appears on screen and she sums it up. First connections show the host key to trust.
+   RSA/ECDSA private key; stored with EncryptedSharedPreferences). He shows the exact command and runs it only when you
+   tap **Run**, every time; output appears on screen and he sums it up. First connections show the host key to trust.
 4. **Screen sharing**: **⋯ > Share my screen**. Android asks for consent each time; a foreground service with a
-   notification (Stop button) and a red bar in the app show while it runs. She notes what's on screen every few seconds
+   notification (Stop button) and a red bar in the app show while it runs. He notes what's on screen every few seconds
    and can look closely with `look_at_screen`.
 5. **Voice-guided setup**: a spoken first-run walkthrough (AI key, voice, permissions, face clips); say *next*,
    *repeat*, *skip* or *do it*. Restart it from **Settings > Setup walkthrough**. Say *help* in a call (or ⋯ > Help) to
    hear how any feature works.
 6. **AI video & music**: add a Replicate token in **Settings > AI video & music**. Ask for a song (`meta/musicgen`),
    a short video (`minimax/video-01`; both models can be changed), or a music video that makes both and plays them
-   together. She asks before every generation because it uses your Replicate credits. Results go to
-   `media/generated/` in her workspace with Share buttons.
+   together. He asks before every generation because it uses your Replicate credits. Results go to
+   `media/generated/` in his workspace with Share buttons.
 7. **Bluetooth**: list paired devices and move call audio to a Bluetooth headset (setCommunicationDevice on Android
    12+, SCO before), back to the speaker or earpiece; say *switch to my headset*, or use **Settings > Bluetooth**.
-8. **HD projection**: **⋯ > Show on a TV / Cast** shows her live face full screen on an HDMI / USB-C / Miracast
+8. **HD projection**: **⋯ > Show on a TV / Cast** shows his live face full screen on an HDMI / USB-C / Miracast
    display with the Presentation API at the display's best mode (1080p and up when supported). Wireless displays come
    from androidx.mediarouter live-video routes; Chromecast uses Android's screen cast.
-9. **Connect to apps**: she can open installed apps by name, send a video, song, image or text into apps such as
-   CapCut (or the share sheet when it isn't installed), and open Play Store pages for missing apps. She asks first.
+9. **Connect to apps**: he can open installed apps by name, send a video, song, image or text into apps such as
+   CapCut (or the share sheet when it isn't installed), and open Play Store pages for missing apps. He asks first.
 10. **Hazard alerts**: **⋯ > Watch my surroundings** looks through the back camera (CameraX) every few seconds and
     speaks and vibrates on dangers like traffic, fire, stairs and obstacles. A red bar with Stop shows while it runs.
     **It is not a safety device.**
 11. **Game coach**: **⋯ > Game coach** watches a phone game through screen sharing, or a console game (PlayStation,
     Xbox, Switch) through the back camera pointed at the TV, and gives quick tips by voice. No input injection.
-12. **VR / Meta Quest**: **⋯ > VR mode** shows her face side by side for a Cardboard-style headset, with the stereo eye
+12. **VR / Meta Quest**: **⋯ > VR mode** shows his face side by side for a Cardboard-style headset, with the stereo eye
     offsets and the copper ring's rotation driven by the C++ `VREngine` (JNI, `libcallvarsvr`); the voice call keeps
     going. The app also installs on Meta Quest as a 2D panel app (no hardware feature is required).
 

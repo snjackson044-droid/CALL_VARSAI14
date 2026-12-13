@@ -11,7 +11,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 /**
- * On-screen yes/no for anything she does on the user's behalf that reaches other devices, other apps,
+ * On-screen yes/no for anything he does on the user's behalf that reaches other devices, other apps,
  * the network or paid services. Called from the AI's tool thread; blocks until the user taps.
  */
 final class Approvals {

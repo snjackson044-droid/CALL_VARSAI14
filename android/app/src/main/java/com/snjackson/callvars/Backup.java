@@ -30,7 +30,7 @@ import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 /**
- * Export her whole program state (workspace, brain memory, face clips, settings) to one .zip, without any
+ * Export his whole program state (workspace, brain memory, face clips, settings) to one .zip, without any
  * token, password or key, and import it back. Shared through the share sheet or saved with the system file picker.
  */
 final class Backup {
@@ -57,7 +57,7 @@ final class Backup {
 
     void menu() {
         String[] items = {"Export backup and share it", "Export backup and save it to a folder", "Import from a backup .zip",
-                "Get her source code (.zip from GitHub)"};
+                "Get his source code (.zip from GitHub)"};
         new AlertDialog.Builder(a).setTitle("Backup")
                 .setItems(items, (d, w) -> {
                     if (w == 0) export(true);
@@ -77,7 +77,7 @@ final class Backup {
 
     /** Builds the zip off the main thread, then shares it or asks where to save it. */
     void export(boolean share) {
-        Toast.makeText(a, "Packing her files...", Toast.LENGTH_SHORT).show();
+        Toast.makeText(a, "Packing his files...", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             try {
                 File zip = build();
@@ -188,7 +188,7 @@ final class Backup {
             }).start();
         } else {
             new AlertDialog.Builder(a).setTitle("Import backup?")
-                    .setMessage("This replaces her workspace, memory, face and settings with the ones in the backup. "
+                    .setMessage("This replaces his workspace, memory, face and settings with the ones in the backup. "
                             + "Your saved tokens and passwords stay as they are.")
                     .setPositiveButton("Import", (d, w) -> new Thread(() -> importZip(uri)).start())
                     .setNegativeButton("Cancel", null).show();

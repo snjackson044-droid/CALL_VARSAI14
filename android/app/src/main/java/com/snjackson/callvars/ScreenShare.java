@@ -11,8 +11,8 @@ import java.io.ByteArrayOutputStream;
 import java.util.function.Consumer;
 
 /**
- * Screen sharing with her: asks Android for consent (every time), runs {@link ScreenShareService}, and keeps the
- * latest screenshot. In "share" mode she keeps a one-line note of what's on screen so she can help; the Game
+ * Screen sharing with him: asks Android for consent (every time), runs {@link ScreenShareService}, and keeps the
+ * latest screenshot. In "share" mode he keeps a one-line note of what's on screen so he can help; the Game
  * coach can take the frames instead.
  */
 final class ScreenShare implements ScreenShareService.Listener {
@@ -41,7 +41,7 @@ final class ScreenShare implements ScreenShareService.Listener {
     void start(String label, Consumer<Bitmap> sink, Runnable stopped) {
         fast = false;
         if (!host.ai().configured()) {
-            Toast.makeText(a, "Add an AI key in Settings so she can see your screen", Toast.LENGTH_LONG).show();
+            Toast.makeText(a, "Add an AI key in Settings so he can see your screen", Toast.LENGTH_LONG).show();
             return;
         }
         this.label = label;
@@ -145,7 +145,7 @@ final class ScreenShare implements ScreenShareService.Listener {
                 dataUrl(b, 85), q, "high");
     }
 
-    /** Added to her instructions while sharing. */
+    /** Added to his instructions while sharing. */
     String promptNote() {
         if (!running()) return "";
         String s = summary;

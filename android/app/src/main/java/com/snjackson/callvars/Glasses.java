@@ -50,7 +50,7 @@ final class Glasses {
     static final String EXTRA_LOOK = "callvars_glasses_look";
     static final String TALK = "talk", LOOK = "look", STOP = "stop", NOTHING = "nothing";
     static final String[] ACTIONS = {TALK, LOOK, STOP, NOTHING};
-    static final String[] ACTION_LABELS = {"Talk to her", "What am I looking at? (newest photo)", "Stop her talking", "Nothing"};
+    static final String[] ACTION_LABELS = {"Talk to him", "What am I looking at? (newest photo)", "Stop him talking", "Nothing"};
 
     static final String LOOK_PROMPT = "You are looking at a photo the user just took with their smart glasses, so it shows what they "
             + "are looking at, first person. Describe what matters in one to three short spoken sentences: the place, people "
@@ -152,7 +152,7 @@ final class Glasses {
         if (!on(c)) return "Glasses mode is off.";
         if (name(c).isEmpty()) return "Glasses mode is on, but no glasses are chosen yet.";
         return name(c) + (connected(c) ? " is connected." : " isn't connected right now.")
-                + (session != null ? " Glasses buttons go to her." : "");
+                + (session != null ? " Glasses buttons go to him." : "");
     }
 
     // ---------- Who needs the glasses features: the call screen ("app") and the Always listening service ("service") ----------
@@ -286,7 +286,7 @@ final class Glasses {
 
     /**
      * Android sends headset buttons to the app that played audio most recently. A quarter second of silence makes that
-     * this app (she also counts whenever she speaks). Music started later takes the buttons back until she speaks again.
+     * this app (he also counts whenever he speaks). Music started later takes the buttons back until he speaks again.
      */
     static void claimButtons() {
         new Thread(() -> {
@@ -355,17 +355,17 @@ final class Glasses {
     private static volatile boolean ttsReady;
     private static String pendingSay;
 
-    /** Says something: through her conversation when the call screen exists, else with the phone voice. */
+    /** Says something: through his conversation when the call screen exists, else with the phone voice. */
     static void say(Context c, String text) {
         SmartGlasses u = ui;
         if (u != null) { u.announce(text); return; }
         main.post(() -> {
             if (tts == null) {
                 pendingSay = text;
-                tts = new TextToSpeech(c.getApplicationContext(), st -> {
+                tts = AppVoice.create(c.getApplicationContext(), st -> {
                     if (st != TextToSpeech.SUCCESS) return;
                     ttsReady = true;
-                    tts.setLanguage(Locale.getDefault());
+                    AppVoice.apply(c, tts);   // 4.4.8: the same male voice as everywhere else
                     try { tts.setSpeechRate(prefs(c).getFloat("rate", 1.0f)); } catch (Exception ignored) { }
                     if (pendingSay != null) { tts.speak(pendingSay, TextToSpeech.QUEUE_ADD, null, "glasses"); pendingSay = null; }
                     claimButtons();

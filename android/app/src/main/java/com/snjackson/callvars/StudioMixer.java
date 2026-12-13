@@ -13,14 +13,14 @@ import com.pedro.encoder.input.audio.GetMicrophoneData;
 import com.pedro.encoder.input.sources.audio.AudioSource;
 
 /**
- * 4.4 Live Studio audio: one RootEncoder audio source that mixes his microphone with her voice, so her voice is in the
+ * 4.4 Live Studio audio: one RootEncoder audio source that mixes his microphone with his voice, so his voice is in the
  * stream itself (not only coming out of the phone speaker and back in through the mic).
  *
- * His mic: its own AudioRecord, or, while a call with her is running, the call's microphone frames (shared through
- * LiveConversation.micTap, so two recorders never fight over the mic). Her voice: every line she speaks while live is
+ * His mic: its own AudioRecord, or, while a call with him is running, the call's microphone frames (shared through
+ * LiveConversation.micTap, so two recorders never fight over the mic). His voice: every line he speaks while live is
  * rendered to PCM (AI voice mp3 decoded, or the phone voice rendered to a file) and handed to {@link #play}, which mixes it
- * into the stream and, if monitoring is on, also plays it on the phone. While she talks and he isn't on headphones, his
- * mic is ducked so the speaker doesn't echo her into the stream twice.
+ * into the stream and, if monitoring is on, also plays it on the phone. While he talks and he isn't on headphones, his
+ * mic is ducked so the speaker doesn't echo him into the stream twice.
  */
 final class StudioMixer extends AudioSource implements LiveConversation.VoiceTap, LiveConversation.MicTap {
     private static final int FRAME = 1024;   // samples per channel per block (~23 ms at 44.1 kHz)
@@ -35,7 +35,7 @@ final class StudioMixer extends AudioSource implements LiveConversation.VoiceTap
     private int rate = 44100;
     private boolean stereo = true;
 
-    // Her voice, already at the stream rate, waiting to be mixed.
+    // His voice, already at the stream rate, waiting to be mixed.
     // Allocated when the stream starts (the app builds the studio at launch; no reason to hold ~5 MB until then).
     private final Object herLock = new Object();
     private short[] her = new short[0];
@@ -195,7 +195,7 @@ final class StudioMixer extends AudioSource implements LiveConversation.VoiceTap
         return out.length;
     }
 
-    // ---------- her voice (LiveConversation.VoiceTap) ----------
+    // ---------- his voice (LiveConversation.VoiceTap) ----------
 
     private int takeHer(short[] out, int want) {
         synchronized (herLock) {
@@ -262,7 +262,7 @@ final class StudioMixer extends AudioSource implements LiveConversation.VoiceTap
         }
     }
 
-    /** She was cut off (hush, barge-in, mute): drop what's queued now. */
+    /** He was cut off (hush, barge-in, mute): drop what's queued now. */
     @Override
     public void cut() {
         stopLine = true;

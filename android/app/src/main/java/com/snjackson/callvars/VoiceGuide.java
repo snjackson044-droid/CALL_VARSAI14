@@ -213,9 +213,9 @@ final class VoiceGuide {
         active = true;
         ListenService.hold(a, "guide", true);   // 4.4.1: the wake word lets go of the mic while the guide listens
         step = 0;
-        tts = new TextToSpeech(a, s -> {
+        tts = AppVoice.create(a, s -> {
             if (s != TextToSpeech.SUCCESS) return;
-            tts.setLanguage(Locale.getDefault());
+            AppVoice.apply(a, tts);   // 4.4.8: his one male voice
             tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                 @Override public void onStart(String id) {}
                 @Override public void onDone(String id) { if ("step".equals(id)) a.runOnUiThread(VoiceGuide.this::listen); }
@@ -229,8 +229,8 @@ final class VoiceGuide {
     /** Speaks one help text (the Help menu item). */
     void speakHelp(String text) {
         if (tts == null) {
-            tts = new TextToSpeech(a, s -> {
-                if (s == TextToSpeech.SUCCESS) { ttsReady = true; tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "help"); }
+            tts = AppVoice.create(a, s -> {
+                if (s == TextToSpeech.SUCCESS) { ttsReady = true; AppVoice.apply(a, tts); tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "help"); }
             });
         } else if (ttsReady) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "help");
         new AlertDialog.Builder(a).setTitle("Help").setMessage(text)

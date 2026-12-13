@@ -10,9 +10,9 @@ import android.widget.Toast;
 import java.util.Locale;
 
 /**
- * Game coach: she watches the game and gives quick tips by voice. Phone games come through screen sharing;
- * console games (PlayStation, Xbox, Switch) through the back camera pointed at the TV. She never presses
- * anything in the game; she only watches and talks.
+ * Game coach: he watches the game and gives quick tips by voice. Phone games come through screen sharing;
+ * console games (PlayStation, Xbox, Switch) through the back camera pointed at the TV. He never presses
+ * anything in the game; he only watches and talks.
  */
 final class GameCoach {
     private final Activity a;
@@ -36,7 +36,7 @@ final class GameCoach {
     void menu() {
         if (on) { stop(); return; }
         if (!host.ai().configured()) {
-            Toast.makeText(a, "Add an AI key in Settings so she can watch", Toast.LENGTH_LONG).show();
+            Toast.makeText(a, "Add an AI key in Settings so he can watch", Toast.LENGTH_LONG).show();
             return;
         }
         EditText name = new EditText(a);
@@ -46,7 +46,7 @@ final class GameCoach {
         box.setPadding(p, 0, p, 0);
         box.addView(name);
         new AlertDialog.Builder(a).setTitle("Game coach")
-                .setMessage("She watches and gives you quick tips by voice. She never touches the game.")
+                .setMessage("He watches and gives you quick tips by voice. He never touches the game.")
                 .setView(box)
                 .setPositiveButton("Phone game (share screen)", (d, w) -> startPhone(name.getText().toString().trim()))
                 .setNeutralButton("Console (camera at TV)", (d, w) -> startConsole(name.getText().toString().trim()))

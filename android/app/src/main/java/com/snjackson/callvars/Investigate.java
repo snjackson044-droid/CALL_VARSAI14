@@ -40,14 +40,14 @@ import java.util.regex.Pattern;
  * number, email, website, image, scam check. Runs several web searches, reads the best pages, checks domain age (RDAP)
  * and the Wayback Machine for websites, gathers registry / court-record / review / scam-list search links, and has the AI
  * write a case file where every finding carries its source link, a confidence, contradictions and next leads. Case files
- * are saved in her workspace under cases/ and can be shared or exported.
+ * are saved in his workspace under cases/ and can be shared or exported.
  */
 final class Investigate {
     static final String[] KINDS = {"person", "business", "phone number", "email", "website", "image", "scam check"};
 
-    static final String GUARDRAILS = "Public information only. She never hacks, guesses passwords, gets into private accounts, "
+    static final String GUARDRAILS = "Public information only. He never hacks, guesses passwords, gets into private accounts, "
             + "pretends to be someone to get information (pretexting), identifies people from their face, or tracks anyone's live "
-            + "location, and she won't help stalk or harass anyone. Results are NOT for screening someone for a job, housing, credit "
+            + "location, and he won't help stalk or harass anyone. Results are NOT for screening someone for a job, housing, credit "
             + "or insurance (that's regulated by the Fair Credit Reporting Act, FCRA; use a licensed consumer reporting agency), and "
             + "this is not a substitute for a licensed private investigator or a lawyer. Different people often share a name, so "
             + "check that each finding is really about the right person.";
@@ -108,7 +108,7 @@ final class Investigate {
 
     // ---------- The investigation ----------
 
-    /** Runs one investigation (blocking; call off the main thread). Returns a note for her, and saves the case file. */
+    /** Runs one investigation (blocking; call off the main thread). Returns a note for him, and saves the case file. */
     String run(String subject, String kindIn, String purpose, String notes) {
         String kind = normKind(kindIn);
         if (subject == null || subject.trim().isEmpty()) return "Tell me who or what to investigate.";
@@ -590,7 +590,7 @@ final class Investigate {
                         + "a website, a phone number or a possible scam;\n"
                         + "\u2022 never use it to stalk, harass, threaten, dox or track anyone, or to find where someone is;\n"
                         + "\u2022 never use it to screen anyone for a job, housing, credit or insurance (FCRA).\n\n"
-                        + "She never hacks, guesses passwords, gets into private accounts, identifies people from their face, or tracks "
+                        + "He never hacks, guesses passwords, gets into private accounts, identifies people from their face, or tracks "
                         + "anyone's location, and refuses requests that look like stalking. Results can be wrong; people often share a name.")
                 .setCancelable(false)
                 .setPositiveButton("I agree", (d, w) -> {
@@ -641,7 +641,7 @@ final class Investigate {
         })));
         Ui.header(form, "Case files");
         List<File> cs = cases();
-        if (cs.isEmpty()) Ui.note(form, "None yet. Start one above, or ask her: \"investigate this website\", \"is this a scam?\".");
+        if (cs.isEmpty()) Ui.note(form, "None yet. Start one above, or ask him: \"investigate this website\", \"is this a scam?\".");
         for (File f : cs) {
             TextView row = new TextView(a);
             row.setText("\uD83D\uDCC1 " + f.getName().replaceFirst("\\.md$", ""));

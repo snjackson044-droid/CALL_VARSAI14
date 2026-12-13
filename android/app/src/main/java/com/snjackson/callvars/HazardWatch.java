@@ -48,11 +48,11 @@ final class HazardWatch {
     void toggle() {
         if (running()) { stop(); return; }
         if (!host.ai().configured()) {
-            Toast.makeText(a, "Add an AI key in Settings so she can see", Toast.LENGTH_LONG).show();
+            Toast.makeText(a, "Add an AI key in Settings so he can see", Toast.LENGTH_LONG).show();
             return;
         }
         new AlertDialog.Builder(a).setTitle("Watch my surroundings")
-                .setMessage("She looks through the back camera every few seconds and warns you out loud, with a vibration, "
+                .setMessage("He looks through the back camera every few seconds and warns you out loud, with a vibration, "
                         + "about traffic, fire, stairs, obstacles and similar dangers. Pictures go to your AI service.\n\n" + DISCLAIMER)
                 .setPositiveButton("Start watching", (d, w) -> {
                     prefs.edit().putBoolean("hazard_disclaimer_seen", true).apply();

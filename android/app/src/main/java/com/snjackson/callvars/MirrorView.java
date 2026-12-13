@@ -13,7 +13,7 @@ import android.graphics.Typeface;
 import android.view.View;
 
 /**
- * Draws her live face (and the current caption) from the main screen, about 30 times a second. Used for the
+ * Draws his live face (and the current caption) from the main screen, about 30 times a second. Used for the
  * external display (mono, up to the display's full resolution) and for VR mode (side by side, one image per eye).
  */
 final class MirrorView extends View {

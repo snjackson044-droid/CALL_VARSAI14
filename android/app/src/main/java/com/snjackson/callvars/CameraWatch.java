@@ -30,7 +30,7 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * 3.8 AI watch: for each camera the user opted in, grabs a frame every N seconds and asks the AI vision model (the
- * same call and alert style as Watch my surroundings) whether something the user cares about is in view; she says it
+ * same call and alert style as Watch my surroundings) whether something the user cares about is in view; he says it
  * out loud, buzzes and posts a notification. Runs only while the app is open: a red bar and a notification show
  * while it is on, both with Stop, and it pauses by itself when the app goes to the background.
  */

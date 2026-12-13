@@ -27,7 +27,7 @@ import java.util.Iterator;
 import java.util.List;
 
 /**
- * Voice lock ("only listen to me"). The user teaches her their voice by reading three short phrases; each becomes a
+ * Voice lock ("only listen to me"). The user teaches his their voice by reading three short phrases; each becomes a
  * Vosk speaker x-vector, averaged into a profile kept only on this phone (its own preferences file, never in backups).
  * While the lock is on, speech whose x-vector isn't close enough (cosine similarity) to the active profile is ignored.
  * Several people can enroll; one is active. Everything runs offline.
@@ -230,10 +230,10 @@ final class VoiceLock {
         }
     }
 
-    // ---------- Teaching her a voice ----------
+    // ---------- Teaching him a voice ----------
 
     /**
-     * "Teach her my voice": asks whose voice it is, downloads the models the first time, then records the user
+     * "Teach him my voice": asks whose voice it is, downloads the models the first time, then records the user
      * reading three phrases and saves the averaged profile as the active voice. Needs RECORD_AUDIO already granted.
      */
     static void enroll(Activity a, String suggestedName, Runnable done) {
@@ -245,7 +245,7 @@ final class VoiceLock {
         int p = Ui.dp(a, 20);
         box.setPadding(p, 0, p, 0);
         box.addView(name);
-        new AlertDialog.Builder(a).setTitle("Teach her a voice")
+        new AlertDialog.Builder(a).setTitle("Teach him a voice")
                 .setMessage("Whose voice is this? You'll read three short sentences out loud in a quiet spot.")
                 .setView(box)
                 .setPositiveButton("Next", (d, w) -> {
@@ -261,7 +261,7 @@ final class VoiceLock {
         msg.setPadding(p, p / 2, p, 0);
         msg.setTextSize(17);
         msg.setText("Getting ready...");
-        AlertDialog dlg = new AlertDialog.Builder(a).setTitle("Teach her " + who + "'s voice").setView(msg)
+        AlertDialog dlg = new AlertDialog.Builder(a).setTitle("Teach him " + who + "'s voice").setView(msg)
                 .setPositiveButton("Record", null).setNegativeButton("Cancel", null).create();
         dlg.setCanceledOnTouchOutside(false);
         List<float[]> got = new ArrayList<>();
@@ -302,7 +302,7 @@ final class VoiceLock {
                         float[] mean = new float[vec.length];
                         for (float[] g : got) for (int k = 0; k < mean.length && k < g.length; k++) mean[k] += g[k] / got.size();
                         save(a, who, mean);
-                        msg.setText("Done. She knows " + who + "'s voice, and it's the active voice now.");
+                        msg.setText("Done. He knows " + who + "'s voice, and it's the active voice now.");
                         rec.setVisibility(android.view.View.GONE);
                         dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setText("Close");
                         if (done != null) done.run();

@@ -406,7 +406,7 @@ final class Wyze {
     }
 
     private String describeEvent(String camName, WyzeApi.Event e, String question) throws Exception {
-        if (!host.ai().configured()) return "Add an AI key in Settings so she can describe events.";
+        if (!host.ai().configured()) return "Add an AI key in Settings so he can describe events.";
         if (e.image == null) return "That event has no picture.";
         byte[] b = WyzeApi.download(e.image, 6 * 1024 * 1024);
         Bitmap bmp = BitmapFactory.decodeByteArray(b, 0, b.length);

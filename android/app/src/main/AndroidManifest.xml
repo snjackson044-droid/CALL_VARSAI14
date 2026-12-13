@@ -122,7 +122,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- 3.7: can be the phone's digital assistant (hold Home / assistant gesture opens her). -->
+            <!-- 3.7: can be the phone's digital assistant (hold Home / assistant gesture opens him). -->
             <intent-filter>
                 <action android:name="android.intent.action.ASSIST" />
                 <category android:name="android.intent.category.DEFAULT" />

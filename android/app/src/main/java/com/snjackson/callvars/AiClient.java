@@ -53,8 +53,8 @@ final class AiClient {
     }
 
     /**
-     * 4.4.4: added to every spoken turn. The words reach her through speech recognition on a phone (often on the loudspeaker),
-     * so they can be slightly wrong; she was taking them literally and saying she didn't understand plain English.
+     * 4.4.4: added to every spoken turn. The words reach him through speech recognition on a phone (often on the loudspeaker),
+     * so they can be slightly wrong; he was taking them literally and saying he didn't understand plain English.
      */
     static final String SPOKEN_NOTE = " The user's words came through speech recognition on a phone, so they may contain "
             + "misheard, missing or oddly spelled words, and the user may have any accent (for example Nigerian, Ghanaian, Kenyan, "
@@ -65,7 +65,7 @@ final class AiClient {
             + "your tools can do because a word looked odd.";
 
     /**
-     * 4.4.4: the app is used worldwide. Her replies follow the language the user speaks, and units, money and dates follow
+     * 4.4.4: the app is used worldwide. His replies follow the language the user speaks, and units, money and dates follow
      * the phone's region unless the user says otherwise.
      */
     static String localeNote() {
@@ -83,7 +83,7 @@ final class AiClient {
 
     synchronized void reset() { history.clear(); }
 
-    /** 4.0 History: puts a past conversation back (text lines only, newest 40) so she remembers it. who, kind, text. */
+    /** 4.0 History: puts a past conversation back (text lines only, newest 40) so he remembers it. who, kind, text. */
     synchronized void restore(List<String[]> lines) {
         history.clear();
         int start = Math.max(0, lines.size() - 40);
@@ -180,11 +180,26 @@ final class AiClient {
 
     /**
      * One conversation turn. With onText set (3.9 Response speed), the reply is streamed and each piece of text is handed
-     * over as it arrives, so she can start speaking at the first sentence. Falls back to a normal request when the service
+     * over as it arrives, so he can start speaking at the first sentence. Falls back to a normal request when the service
      * doesn't stream.
      */
     synchronized String ask(String userText, java.util.function.Consumer<String> onText) throws Exception {
         if (offlineNow()) return askOffline(userText, onText);
+        // 4.4.8: "latest / recent / news / research" questions on Gemini are answered with Google Search grounding and sources.
+        // Any failure (older key, quota, network) falls through to the normal answer.
+        if (gemini() && onlineConfigured() && pendingImages.isEmpty() && pendingText.length() == 0 && needsSearch(userText)) {
+            try {
+                String grounded = groundedAnswer(userText);
+                if (grounded != null && !grounded.trim().isEmpty()) {
+                    history.add(msg("user", userText));
+                    history.add(msg("assistant", grounded));
+                    if (onText != null) onText.accept(grounded);
+                    return grounded;
+                }
+            } catch (Exception e) {
+                MicDoctor.log("Google Search grounding unavailable (" + MicDoctor.redact(String.valueOf(e.getMessage())) + "); answering without it");
+            }
+        }
         int mark = history.size();
         int images = pendingImages.size();
         String fullText = pendingText.length() > 0 ? pendingText + userText : userText;
@@ -207,25 +222,29 @@ final class AiClient {
                         + localeNote()
                         + (tools != null ? tools.agencyNote() : "")
                         + (brain != null ? brain.promptSection() : "")
-                        + ResponseSpeed.promptNote()
-                        + (typedTurn ? " This message was TYPED in the chat screen: you may include helpful links as [words](https://link); "
-                                + "the voice skips them." : " This message was SPOKEN: don't put URLs in your reply; use share_link "
-                                + "for a link and say you put it in chat." + SPOKEN_NOTE)));
+                        + (typedTurn ? TYPED_NOTE : ResponseSpeed.promptNote() + SPOKEN_STYLE + SPOKEN_NOTE)));
                 int from = Math.max(0, history.size() - 40);
                 while (from > 0 && from < history.size() && !"user".equals(history.get(from).optString("role"))) from--;
                 for (int i = from; i < history.size(); i++) messages.put(history.get(i));
-                String useModel = ResponseSpeed.chatModel(this);
+                boolean deep = typedTurn && deepQuestion(userText);
+                String deepModel = deep ? deepModel() : null;
+                String useModel = deepModel != null ? deepModel : ResponseSpeed.chatModel(this);
                 JSONObject body = new JSONObject().put("model", useModel).put("messages", messages);
                 if (tools != null) body.put("tools", gemini() ? Provider.geminiSafe(tools.schema()) : tools.schema());
+                addOutputLimit(body, deep);
                 JSONObject message;
                 try {
-                    message = turn(body, onText);
+                    message = turnWithLimitRetry(body, onText);
                 } catch (Exception e) {
                     String m = String.valueOf(e.getMessage());
-                    if (useModel.equals(model) || !(m.startsWith("HTTP 400") || m.startsWith("HTTP 404"))) throw e;
-                    ResponseSpeed.fastModelBroken = true;   // that model name doesn't work here: use the main model
+                    boolean modelProblem = m.startsWith("HTTP 400") || m.startsWith("HTTP 404")
+                            || (deepModel != null && (m.startsWith("HTTP 429") || m.startsWith("HTTP 403")));
+                    if (useModel.equals(model) || !modelProblem) throw e;
+                    if (deepModel != null) { deepModelFailedAt = System.currentTimeMillis(); MicDoctor.log("Deep model " + deepModel + " unavailable on this key; using " + model); }
+                    else ResponseSpeed.fastModelBroken = true;   // that model name doesn't work here: use the main model
                     body.put("model", model);
-                    message = turn(body, onText);
+                    body.remove("reasoning_effort");
+                    message = turnWithLimitRetry(body, onText);
                 }
                 JSONArray calls = message.optJSONArray("tool_calls");
                 if (calls != null && calls.length() > 0 && tools != null) {
@@ -257,6 +276,182 @@ final class AiClient {
             throw e;
         }
     }
+
+    // ---------- 4.4.8: depth ----------
+
+    /** Typed chat: full, structured, expert answers when the question calls for it; short for small talk. */
+    static final String TYPED_NOTE = " This message was TYPED in the chat screen, where your full answer is shown as text (the voice "
+            + "reads it too, skipping links and formatting). Answer at the depth the question deserves: for small talk or a quick "
+            + "fact, a sentence or two; for a real question (science, technology, history, health, money, law, how something works, "
+            + "comparisons, research, plans, troubleshooting) give a thorough, expert answer like a top AI assistant: open with the "
+            + "direct answer, then explain the core concepts and the why, key details and mechanisms, concrete examples, numbers or "
+            + "equations where they help, the current state of knowledge and open questions, common misconceptions, and practical "
+            + "next steps. Several paragraphs or more is fine when it is earned. Use Markdown structure for anything longer: short "
+            + "## headings, bullet or numbered lists, **bold** key terms, tables for comparisons, and code blocks for code. Don't pad, "
+            + "don't repeat yourself, and don't stop at a shallow overview. You may include helpful links as [words](https://link).";
+
+    /** Spoken turns: short and conversational; long answers are cut off by the app with "The full answer is in chat". */
+    static final String SPOKEN_STYLE = " This message was SPOKEN on a call and your reply is spoken aloud: no lists, markdown, "
+            + "emojis or stage directions, and don't put URLs in your reply (use share_link for a link and say you put it in chat). "
+            + "Keep it conversational. For a question that needs depth, say the key points in a few spoken sentences; the full text "
+            + "of your reply also appears in the chat, so you may add a fuller explanation after the spoken summary.";
+
+    private static final java.util.regex.Pattern DEEP = java.util.regex.Pattern.compile("(?i)\\b(explain|how does|how do|why does|why do|why is|"
+            + "what is|what are|what's the difference|difference between|compare|vs\\.?|versus|in depth|in detail|detailed|thorough|"
+            + "deep dive|everything about|teach me|walk me through|step by step|research|study|studies|paper|theory|quantum|physics|"
+            + "chemistry|biology|math|proof|history of|analy[sz]e|pros and cons|troubleshoot|not working|broken|error|fix|"
+            + "latest|recent|news)\\b");
+
+    /** A typed question that deserves the strongest model and a long answer (not small talk). */
+    static boolean deepQuestion(String text) {
+        if (text == null) return false;
+        String t = text.trim();
+        return t.length() > 160 || (t.length() > 12 && DEEP.matcher(t).find());
+    }
+
+    private static final java.util.regex.Pattern SEARCHY = java.util.regex.Pattern.compile("(?i)\\b(latest|newest|recent|recently|"
+            + "news|headlines?|today|tonight|yesterday|this (week|month|year)|current(ly)?|right now|as of|update[sd]?|new research|"
+            + "research|stud(y|ies)|paper|preprint|breakthrough|discovered|announced|released?|launch(ed)?|20[2-3][0-9]|"
+            + "who won|score|price of|stock|election|weather forecast)\\b");
+
+    /** 4.4.8: a question whose answer depends on what is new (Google Search grounding helps). */
+    static boolean needsSearch(String text) { return text != null && text.trim().length() > 8 && SEARCHY.matcher(text).find(); }
+
+    /** The strongest Gemini model this app supports, unless the user already chose a "pro" model; null off Gemini. */
+    static final String GEMINI_DEEP_MODEL = "gemini-2.5-pro";
+    private volatile long deepModelFailedAt;
+
+    String deepModel() {
+        if (!gemini()) return null;
+        if (model != null && model.toLowerCase(java.util.Locale.ROOT).contains("pro")) return null;   // already strong
+        if (System.currentTimeMillis() - deepModelFailedAt < 15 * 60_000L) return null;   // refused lately (quota / not on key)
+        return GEMINI_DEEP_MODEL;
+    }
+
+    /** Output token limit: high for typed answers so long replies are never cut off; lower for spoken turns. */
+    private void addOutputLimit(JSONObject body, boolean deep) throws Exception {
+        if (gemini()) {
+            // Gemini 2.5 counts its thinking inside this limit, so leave plenty of room.
+            body.put("max_tokens", typedTurn ? 32768 : 8192);
+            if (deep) body.put("reasoning_effort", "medium");
+        } else if (chatUrl != null && chatUrl.contains("api.openai.com")) {
+            if (typedTurn) body.put("max_completion_tokens", 16000);
+        }
+    }
+
+    /** turn(), retried once without the 4.4.8 limit fields if a service turns them down. */
+    private JSONObject turnWithLimitRetry(JSONObject body, java.util.function.Consumer<String> onText) throws Exception {
+        try {
+            return turn(body, onText);
+        } catch (Exception e) {
+            String m = String.valueOf(e.getMessage()).toLowerCase(java.util.Locale.ROOT);
+            boolean limitField = m.startsWith("http 400") && (m.contains("max_tokens") || m.contains("max_completion_tokens")
+                    || m.contains("reasoning") || m.contains("thinking") || m.contains("unknown name") || m.contains("unrecognized"));
+            if (!limitField || !(body.has("max_tokens") || body.has("max_completion_tokens") || body.has("reasoning_effort"))) throw e;
+            body.remove("max_tokens");
+            body.remove("max_completion_tokens");
+            body.remove("reasoning_effort");
+            return turn(body, onText);
+        }
+    }
+
+    /**
+     * 4.4.8: one answer from Gemini's own API with the google_search tool (Search grounding). Uses the recent text
+     * conversation, the same instructions as a normal turn, and ends with a "Sources:" list (titles linked) from the
+     * grounding metadata. Returns null when the model gave no text.
+     */
+    private String groundedAnswer(String userText) throws Exception {
+        String m = deepModel();
+        try { return groundedAnswer(userText, m != null && typedTurn ? m : model); }
+        catch (Exception e) {
+            String msg = String.valueOf(e.getMessage());
+            if (m == null || !typedTurn || !(msg.startsWith("HTTP 4"))) throw e;
+            deepModelFailedAt = System.currentTimeMillis();
+            return groundedAnswer(userText, model);
+        }
+    }
+
+    private String groundedAnswer(String userText, String modelName) throws Exception {
+        String name = modelName.startsWith("models/") ? modelName.substring(7) : modelName;
+        String url = "https://generativelanguage.googleapis.com/v1beta/models/" + java.net.URLEncoder.encode(name, "UTF-8") + ":generateContent";
+        JSONArray contents = new JSONArray();
+        int from = Math.max(0, history.size() - 16);
+        for (int i = from; i < history.size(); i++) {
+            JSONObject h = history.get(i);
+            String role = h.optString("role");
+            Object c = h.opt("content");
+            if (!("user".equals(role) || "assistant".equals(role)) || !(c instanceof String) || ((String) c).isEmpty()) continue;
+            contents.put(new JSONObject().put("role", "user".equals(role) ? "user" : "model")
+                    .put("parts", new JSONArray().put(new JSONObject().put("text", c))));
+        }
+        while (contents.length() > 0 && !"user".equals(contents.getJSONObject(0).optString("role"))) contents.remove(0);
+        contents.put(new JSONObject().put("role", "user").put("parts", new JSONArray().put(new JSONObject().put("text", userText))));
+        java.util.TimeZone tz = java.util.TimeZone.getDefault();
+        String now = new java.text.SimpleDateFormat("EEEE, MMMM d, yyyy, h:mm a z", java.util.Locale.US).format(new java.util.Date())
+                + " (" + tz.getID() + ")";
+        String sys = systemPrompt + " Right now it is " + now + "." + localeNote()
+                + " Use Google Search to answer with current, accurate information, and say how recent the findings are."
+                + (typedTurn ? TYPED_NOTE : ResponseSpeed.promptNote() + SPOKEN_STYLE + SPOKEN_NOTE);
+        JSONObject gen = new JSONObject().put("maxOutputTokens", typedTurn ? 32768 : 8192);
+        JSONObject body = new JSONObject()
+                .put("system_instruction", new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text", sys))))
+                .put("contents", contents)
+                .put("tools", new JSONArray().put(new JSONObject().put("google_search", new JSONObject())))
+                .put("generationConfig", gen);
+        HttpURLConnection c = Net.open(url);
+        c.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        c.setReadTimeout(120000);
+        c.setRequestMethod("POST");
+        c.setDoOutput(true);
+        c.setRequestProperty("Content-Type", "application/json");
+        c.setRequestProperty("x-goog-api-key", key == null ? "" : key.trim());
+        try (OutputStream o = c.getOutputStream()) { o.write(body.toString().getBytes(StandardCharsets.UTF_8)); }
+        int code = c.getResponseCode();
+        InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        if (in != null) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            in.close();
+        }
+        String text = out.toString("UTF-8");
+        if (code >= 400) throw new Exception("HTTP " + code + ": " + (text.length() > 200 ? text.substring(0, 200) : text));
+        JSONArray cands = new JSONObject(text).optJSONArray("candidates");
+        if (cands == null || cands.length() == 0) return null;
+        JSONObject cand = cands.getJSONObject(0);
+        JSONObject content = cand.optJSONObject("content");
+        JSONArray ps = content == null ? null : content.optJSONArray("parts");
+        StringBuilder sb = new StringBuilder();
+        if (ps != null) for (int i = 0; i < ps.length(); i++) {
+            JSONObject p = ps.getJSONObject(i);
+            if (p.optBoolean("thought", false)) continue;
+            sb.append(p.optString("text", ""));
+        }
+        String answer = sb.toString().trim();
+        if (answer.isEmpty()) return null;
+        JSONObject meta = cand.optJSONObject("groundingMetadata");
+        JSONArray chunks = meta == null ? null : meta.optJSONArray("groundingChunks");
+        if (chunks != null && chunks.length() > 0) {
+            StringBuilder src = new StringBuilder("\n\nSources:");
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            int k = 0;
+            for (int i = 0; i < chunks.length() && k < 8; i++) {
+                JSONObject web = chunks.getJSONObject(i).optJSONObject("web");
+                if (web == null) continue;
+                String uri = web.optString("uri", ""), title = web.optString("title", uri).replace("[", "(").replace("]", ")");
+                if (uri.isEmpty() || !seen.add(title + uri)) continue;
+                k++;
+                src.append("\n").append(k).append(". [").append(title.isEmpty() ? "source" : title).append("](").append(uri).append(")");
+            }
+            if (k > 0) answer += src;
+        }
+        lastGrounded = true;
+        return answer;
+    }
+
+    /** 4.4.8: the last answer came from Google Search grounding. */
+    volatile boolean lastGrounded;
 
     private volatile boolean noStreaming;
 
@@ -519,8 +714,8 @@ final class AiClient {
                 String t = openAiTranscription(wav, "turn.wav", "audio/wav", first, true);
                 lastSttModel = first;
                 if (!t.isEmpty()) return t;
-                // 4.4.4: a short turn with nothing in it is almost always a cough, a bump or her own echo tail; a second
-                // full upload to whisper-1 just added a second or two before she could answer. Longer turns still get it.
+                // 4.4.4: a short turn with nothing in it is almost always a cough, a bump or his own echo tail; a second
+                // full upload to whisper-1 just added a second or two before he could answer. Longer turns still get it.
                 if (wavMs(wav) < WHISPER_RETRY_MIN_MS) {
                     MicDoctor.log("Speech-to-text: " + first + " wrote nothing on a short turn; not asking whisper-1");
                     return t;
@@ -590,7 +785,7 @@ final class AiClient {
         b.write(head.toString().getBytes(StandardCharsets.UTF_8));
         b.write(data);
         b.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
-        // 4.4.4: a turn's audio is small; 30 s is plenty even on slow mobile data, where 4.4.3's 120 s left her silent for minutes.
+        // 4.4.4: a turn's audio is small; 30 s is plenty even on slow mobile data, where 4.4.3's 120 s left his silent for minutes.
         String response = post(url, "multipart/form-data; boundary=" + boundary, b.toByteArray(), key, STT_READ_TIMEOUT_MS);
         JSONObject o = new JSONObject(response);
         if (wantLogprobs) lastSttConfidence = meanProb(o.optJSONArray("logprobs"));
@@ -674,6 +869,20 @@ final class AiClient {
         return cleanTranscript(sb.toString());
     }
 
+    /**
+     * 4.4.8: on silence or noise Gemini sometimes answers the transcription request in words ("There is no speech in this
+     * audio.", "I'm sorry, I can't understand the audio.") instead of returning nothing. That sentence used to go to the AI as
+     * if the user had said it, and he answered it ("I didn't understand you"). Such commentary is now an empty transcript.
+     */
+    static boolean modelCommentary(String low) {
+        if (low == null || low.length() > 200) return false;
+        return low.matches("(?s).*\\b(no (discernible |audible |intelligible |clear |actual )?(speech|spoken words|voice|dialogue|talking)"
+                + " (in|on|detected|was|is|found|present)|(the )?audio (contains|only contains|consists|appears to|seems to|does not|doesn't)|"
+                + "(this|the) (audio|recording|clip) (contains|does not|doesn't|has no|is silent|is empty)|unintelligible|inaudible|"
+                + "(can't|cannot|couldn't|could not|unable to) (understand|make out|transcribe|detect) (the |any |this )?(audio|speech|"
+                + "words|recording)|only (background )?(noise|static|silence)|no transcri[a-z]*)\\b.*");
+    }
+
     /** Strips what chat models wrap around a transcript ("Transcript:", quotes, "(no speech)"). */
     static String cleanTranscript(String raw) {
         String t = raw == null ? "" : raw.trim();
@@ -683,6 +892,7 @@ final class AiClient {
             t = t.substring(1, t.length() - 1).trim();
         String low = t.toLowerCase(java.util.Locale.ROOT);
         if (low.matches("^[\\[(]?(no speech|silence|empty|inaudible|no audio|blank)[^a-z]*[\\])]?\\.?$") || low.equals("[no speech]")) return "";
+        if (modelCommentary(low)) return "";   // 4.4.8
         return t;
     }
 

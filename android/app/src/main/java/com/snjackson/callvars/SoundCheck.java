@@ -38,7 +38,7 @@ final class SoundCheck {
                 100 * mv / mm, 100 * cv / cm, her), 14, 0xFF222222);
         f.addView(vols);
         TextView hint = Ui.label(a, (100 * mv / mm < 50 ? "\nMedia volume is low: chat replies will be quiet. " : "")
-                + (100 * cv / cm < 50 ? "\nCall volume is low: she'll sound quiet on calls. " : ""), 13, 0xFFB3261E);
+                + (100 * cv / cm < 50 ? "\nCall volume is low: he'll sound quiet on calls. " : ""), 13, 0xFFB3261E);
         f.addView(hint);
         android.widget.Button play = Ui.pill(a, "Play test phrase", 0xFF34C759, v -> { if (playPhrase != null) playPhrase.run(); });
         f.addView(Ui.buttonRow(a, play,

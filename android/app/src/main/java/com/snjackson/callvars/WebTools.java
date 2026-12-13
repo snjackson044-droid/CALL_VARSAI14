@@ -21,7 +21,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 4.3.1: web search and page reading for her tools. Search uses the user's Brave Search API key or Google Programmable
+ * 4.3.1: web search and page reading for his tools. Search uses the user's Brave Search API key or Google Programmable
  * Search key + cx when set in Settings, otherwise DuckDuckGo's no-key HTML page. Pages come back as cleaned, readable
  * text (scripts, styles, menus and footers removed), capped at about 12,000 characters.
  */
@@ -59,7 +59,7 @@ final class WebTools {
             if (!brave.isEmpty()) return brave(query, count, brave);
             if (!gk.isEmpty() && !cx.isEmpty()) return google(query, count, gk, cx);
         } catch (Exception e) {
-            keyed = e;   // a bad or used-up key: fall back to the no-key search so she still gets results
+            keyed = e;   // a bad or used-up key: fall back to the no-key search so he still gets results
         }
         try {
             return duck(query, count);

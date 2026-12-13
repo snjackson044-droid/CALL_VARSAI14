@@ -25,15 +25,15 @@ final class TurnTaker {
      * 4.4.4: a turn with less than this much speech in it ("so", "and the", half a word) doesn't end at the normal
      * silence wait: it waits up to shortGraceMs longer for him to go on, and anything he says next joins the same turn.
      * If he really meant just "yes" or "okay", it still goes out, only a little later. Before, such fragments went to the
-     * recognizer alone (often with her voice's tail in them), came back garbled, and she said she didn't understand.
+     * recognizer alone (often with his voice's tail in them), came back garbled, and he said he didn't understand.
      */
     int shortTurnMs = 600, shortGraceMs = 700;
     /**
-     * 4.4.4: barge-in may tolerate this much of a dip (between syllables) without restarting the count. Her own echo
-     * never counts toward a barge-in, because the echo estimate below follows her level for the whole reply.
+     * 4.4.4: barge-in may tolerate this much of a dip (between syllables) without restarting the count. His own echo
+     * never counts toward a barge-in, because the echo estimate below follows his level for the whole reply.
      */
     int bargeInGapMs = 60;
-    /** 4.4.4: how fast the echo estimate falls when her voice gets quieter (dB per 20 ms frame; 0.1 = 5 dB/s). */
+    /** 4.4.4: how fast the echo estimate falls when his voice gets quieter (dB per 20 ms frame; 0.1 = 5 dB/s). */
     double echoDecayDb = 0.1;
 
     private double level = -90, noise = -60, echo = -60;
@@ -42,10 +42,10 @@ final class TurnTaker {
     private boolean talking, gapUsed;
     private int onsetMs, talkMs, silentMs, agentMs, sinceBackchannel = 1 << 20;
     private int onsetGapMs;   // 4.4.4: dip time inside a barge-in onset
-    // 4.4.4: her voice is actually coming out of the speaker (not just "replying" while the next sentence loads).
+    // 4.4.4: his voice is actually coming out of the speaker (not just "replying" while the next sentence loads).
     private boolean wasAudible;
     private int warmMs, quietMs;
-    /** 4.4.4: after her voice stops (between sentences), the room still rings this long; treat it as her. */
+    /** 4.4.4: after his voice stops (between sentences), the room still rings this long; treat it as him. */
     int echoTailMs = 300;
     private short[] preRoll = new short[0];
     private short[] utt = new short[SAMPLE_RATE * 4];
@@ -54,7 +54,7 @@ final class TurnTaker {
     int feed(short[] s, int n, boolean agentSpeaking) { return feed(s, n, agentSpeaking, agentSpeaking); }
 
     /**
-     * 4.4.4: agentSpeaking = she holds the floor (a reply is under way); agentAudible = her voice is playing right now.
+     * 4.4.4: agentSpeaking = he holds the floor (a reply is under way); agentAudible = his voice is playing right now.
      * They differ between streamed sentences, while the next one is still being fetched.
      */
     int feed(short[] s, int n, boolean agentSpeaking, boolean agentAudible) {
@@ -65,9 +65,9 @@ final class TurnTaker {
         level = 20.0 * Math.log10(rms + 1e-9);
         int ms = n * 1000 / SAMPLE_RATE;
 
-        // 4.4.1: frames the call zeroed (her own voice, echo guard) say nothing about the room, so they don't move the
+        // 4.4.1: frames the call zeroed (his own voice, echo guard) say nothing about the room, so they don't move the
         // noise floor. Before, they dragged it to -90, and then ordinary room noise counted as "talking" forever and the
-        // turn never ended, so she never answered. The floor also creeps up slowly while "talking", so a turn can't stick.
+        // turn never ended, so he never answered. The floor also creeps up slowly while "talking", so a turn can't stick.
         boolean gatedFrame = level < -150;
         if (!gatedFrame) {
             if (level < noise) noise = noise * 0.7 + level * 0.3;
@@ -88,11 +88,11 @@ final class TurnTaker {
 
         boolean loud = !gatedFrame && level > floor + speechAboveNoiseDb && level > minSpeechDb;
         // 4.4.4: decide against the echo level of the frames BEFORE this one, then update it. The estimate is a peak
-        // follower for the whole time she speaks (4.4.3 only took the peak in her first 400 ms, then let it sink, so a
-        // louder word later in her reply leaked into the mic, looked like him and cut her off mid-sentence: the stutter).
+        // follower for the whole time he speaks (4.4.3 only took the peak in his first 400 ms, then let it sink, so a
+        // louder word later in his reply leaked into the mic, looked like him and cut him off mid-sentence: the stutter).
         // It jumps up to any frame that isn't itself a barge-in candidate and falls back slowly (echoDecayDb per frame).
-        // While her voice plays (or its room tail rings), a barge-in must beat her echo by bargeInExtraDb, and never in the
-        // first 400 ms after her voice (re)starts, while the estimate catches up. In a gap between sentences there is no
+        // While his voice plays (or its room tail rings), a barge-in must beat his echo by bargeInExtraDb, and never in the
+        // first 400 ms after his voice (re)starts, while the estimate catches up. In a gap between sentences there is no
         // echo to beat, so it's measured against the room. The echo level is held through the gap, not let sink.
         boolean veryLoud = false;
         if (agentSpeaking) {

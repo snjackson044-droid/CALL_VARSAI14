@@ -48,7 +48,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
     private boolean useVideo;
     private SelfView self;
     private TextView nameLabel, status, caption, youSaid;
-    // 4.4.1: live mic meter and what she heard, so a demo can see her hearing him.
+    // 4.4.1: live mic meter and what he heard, so a demo can see him hearing him.
     private android.widget.ProgressBar micMeter;
     private TextView micText, heardLine, sttLine;
     private LinearLayout micRow;
@@ -81,6 +81,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setStatusBarColor(Color.BLACK);
         prefs = getSharedPreferences("callvars", MODE_PRIVATE);
+        AppVoice.migrate(this);   // 4.4.8: CallVars is a man: no saved female voice, and the old "Emma" default becomes "CallVars"
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
@@ -188,7 +189,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         caption.setAllCaps(true);
         caption.setShadowLayer(dp(4), 0, dp(1), Color.BLACK);
         caption.setPadding(0, dp(6), 0, dp(14));
-        // 4.4.3: long-press the live caption to report what she said (Google Play AI-content policy).
+        // 4.4.3: long-press the live caption to report what he said (Google Play AI-content policy).
         caption.setOnLongClickListener(v -> { reportCaption(); return true; });
         caption.setContentDescription("Live caption. Long-press to report this AI reply.");
         bottom.addView(caption);
@@ -196,7 +197,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         typeRow = new LinearLayout(this);
         typeRow.setVisibility(View.GONE);
         input = new EditText(this);
-        input.setHint("Message " + prefs.getString("name", "Emma"));
+        input.setHint("Message " + prefs.getString("name", AppVoice.DEFAULT_NAME));
         input.setTextColor(Color.WHITE);
         input.setHintTextColor(0x99FFFFFF);
         input.setSingleLine(true);
@@ -415,8 +416,8 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(20), dp(8), dp(20), 0);
         TextView hint = new TextView(this);
-        hint.setText("What " + prefs.getString("name", "Emma") + " remembers about you, one fact per line. Edit, add or delete lines. "
-                + "She also learns from every call, and from your GitHub when a token is set.");
+        hint.setText("What " + prefs.getString("name", AppVoice.DEFAULT_NAME) + " remembers about you, one fact per line. Edit, add or delete lines. "
+                + "He also learns from every call, and from your GitHub when a token is set.");
         form.addView(hint);
         EditText facts = new EditText(this);
         facts.setText(String.join("\n", brain.facts()));
@@ -444,12 +445,14 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
     }
 
     private void newConversation() {
-        String name = prefs.getString("name", "Emma");
+        String name = prefs.getString("name", AppVoice.DEFAULT_NAME);
         nameLabel.setText(name);
         live = new LiveConversation(this, this, this, ai, name);
         live.setSpeakerGate(pcm -> VoiceLock.accepts(this, pcm));
         live.setInterceptor(heard -> features == null ? null : features.intercept(heard));
         live.setOnStopped(this::callEnded);
+        // 4.4.8: the saved (male) voice applies from the start, typed chat included; before, it was only applied when a call began.
+        live.setVoice(prefs.getString("voice", ""), prefs.getFloat("rate", 1.0f));
     }
 
     private static String toolStatus(String tool) {
@@ -539,7 +542,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
 
     private void applyAudioSettings() {
         if (live != null) live.setVolume(prefs.getInt("volume", 100) / 100f, prefs.getBoolean("backchannels", true));
-        // 4.2.2: volume keys turn up whatever she's using: the call channel on a call, media volume in chat.
+        // 4.2.2: volume keys turn up whatever he's using: the call channel on a call, media volume in chat.
         setVolumeControlStream(live != null && live.inCall()
                 ? android.media.AudioManager.STREAM_VOICE_CALL : android.media.AudioManager.STREAM_MUSIC);
     }
@@ -643,21 +646,22 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
 
         // Persona and voice
         header(form, "Voice and name");
-        EditText name = field(form, "Name", prefs.getString("name", "Emma"), false);
-        // 4.4.3: the user's own name (optional). Her built-in knowledge no longer assumes who the user is.
-        EditText userName = field(form, "Your name (optional, so she knows what to call you)", prefs.getString("user_name", ""), false);
+        EditText name = field(form, "Name", prefs.getString("name", AppVoice.DEFAULT_NAME), false);
+        // 4.4.3: the user's own name (optional). His built-in knowledge no longer assumes who the user is.
+        EditText userName = field(form, "Your name (optional, so he knows what to call you)", prefs.getString("user_name", ""), false);
         TextView vl = new TextView(this);
         vl.setText("Voice");
         vl.setTextColor(0xFF222222);
         form.addView(vl);
         Spinner voice = new Spinner(this);
         ArrayList<String> voices = live.voiceNames();
-        voices.add(0, "(phone default)");
+        voices.add(0, "(automatic male voice)");
         voice.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, voices));
         int sel = voices.indexOf(prefs.getString("voice", ""));
         if (sel > 0) voice.setSelection(sel);
         form.addView(voice);
-        note(form, "AI voices sound most natural and need your AI key. Male voices are listed first.");
+        note(form, "Every line he says uses this one male voice. AI voices sound most natural and need an OpenAI key; "
+                + "on Gemini he speaks with the phone's male voice.");
         android.widget.Switch bc = toggleRow(form, "Little reactions while you talk (mm-hm, yeah)", prefs.getBoolean("backchannels", true));
         Button test = pill("Test the voice", 0xFF34C759);
         form.addView(test);
@@ -736,8 +740,8 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
 
         // Agency
         header(form, "What the AI can do on its own");
-        note(form, "Off means she tells you what she'll do and waits for your yes.");
-        android.widget.Switch runCode = toggleRow(form, "Write and run code in her workspace", prefs.getBoolean("allow_run_code", true));
+        note(form, "Off means he tells you what he'll do and waits for your yes.");
+        android.widget.Switch runCode = toggleRow(form, "Write and run code in his workspace", prefs.getBoolean("allow_run_code", true));
         android.widget.Switch autoCal = toggleRow(form, "Add calendar events without asking", prefs.getBoolean("auto_calendar", false));
         android.widget.Switch autoMail = toggleRow(form, "Send email without asking", prefs.getBoolean("auto_email", false));
         android.widget.Switch autoGh = toggleRow(form, "Commit to GitHub and file issues without asking", prefs.getBoolean("auto_github", false));
@@ -756,7 +760,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         providerGroup.addView(useGemini);
         if (Provider.gemini(prefs)) useGemini.setChecked(true); else useOpenAi.setChecked(true);
         form.addView(providerGroup);
-        note(form, "Gemini: free key at aistudio.google.com. On Gemini she hears calls through Gemini and speaks with the phone's "
+        note(form, "Gemini: free key at aistudio.google.com. On Gemini he hears calls through Gemini and speaks with the phone's "
                 + "voice (natural AI voices are OpenAI only). Drawing pictures still needs an OpenAI key.");
         EditText key = field(form, "OpenAI API key (OpenAI-compatible)", Secrets.get(this, Secrets.OPENAI_KEY), true);
         EditText url = field(form, "Chat URL", prefs.getString("url", "https://api.openai.com/v1/chat/completions"), false);
@@ -771,12 +775,12 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         // 4.4.1: keys backup / restore / import, mic test and diagnostics.
         KeyVault.settingsSection(this, form, () -> { dlg.dismiss(); recreate(); });
         header(form, "Microphone and diagnostics");
-        note(form, "If she isn't hearing you: Mic test records 3 seconds, plays it back, writes it down, and shows which microphone "
+        note(form, "If he isn't hearing you: Mic test records 3 seconds, plays it back, writes it down, and shows which microphone "
                 + "and recognizer worked. Copy diagnostics copies a report with no keys in it, to paste wherever you get help.");
         form.addView(Ui.buttonRow(this,
                 Ui.pill(this, "Mic test", 0xFF34C759, v -> MicTest.show(this, ai, live)),
                 Ui.pill(this, "Copy diagnostics", 0xFF8E8E93, v -> MicTest.copyDiagnostics(this))));
-        form.addView(Ui.buttonRow(this, Ui.pill(this, "\u25B6 Play what she heard", 0xFF5856D6, v -> MicTest.playLast(this, live, null))));
+        form.addView(Ui.buttonRow(this, Ui.pill(this, "\u25B6 Play what he heard", 0xFF5856D6, v -> MicTest.playLast(this, live, null))));
         android.widget.Switch inAppWake = toggleRow(form, "Hear \u201C" + WakeWord.phrase(prefs) + "\u201D while the app is open", ListenService.inAppWanted(this));
         inAppWake.setOnCheckedChangeListener((b, on) -> {
             if (on == ListenService.inAppWanted(this)) return;
@@ -802,7 +806,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         EditText mailPass = field(form, "Email app password (Gmail: Google Account > Security > App passwords)", Secrets.get(this, Secrets.MAIL_PASS), true);
         EditText mailHost = field(form, "Email provider domain", prefs.getString("mail_host", "gmail.com"), false);
         // 4.4.3: propose_self_change only works on a repo the user chose (their own fork); empty = off.
-        EditText selfRepo = field(form, "Repo for her proposed code changes (owner/name of your fork; empty = off)", SelfChange.repo(this), false);
+        EditText selfRepo = field(form, "Repo for his proposed code changes (owner/name of your fork; empty = off)", SelfChange.repo(this), false);
         // 4.4.5: CallVars answers its own inbox with the AI (off by default).
         Runnable saveAutoReply = EmailAutoReply.settingsSection(this, form);
 
@@ -833,8 +837,8 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         cancel.setOnClickListener(v -> dlg.dismiss());
         save.setOnClickListener(v -> {
             String vn = voice.getSelectedItemPosition() > 0 ? (String) voice.getSelectedItem() : "";
-            String newName = name.getText().toString().trim().isEmpty() ? "Emma" : name.getText().toString().trim();
-            boolean renamed = !newName.equals(prefs.getString("name", "Emma"));
+            String newName = name.getText().toString().trim().isEmpty() ? AppVoice.DEFAULT_NAME : name.getText().toString().trim();
+            boolean renamed = !newName.equals(prefs.getString("name", AppVoice.DEFAULT_NAME));
             float r = ResponseSpeed.rate;
             prefs.edit()
                     .putString("name", newName)
@@ -873,6 +877,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
                 callButton.setText("Call");
                 newConversation();
             }
+            live.setVoice(vn, r);   // 4.4.8: the voice chosen in Settings is used right away, in chat and on calls
             applyAudioSettings();
             status("Settings saved");
             dlg.dismiss();
@@ -922,8 +927,8 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         }
         if (!clip("listen.mp4").exists() && !prefs.getBoolean("asked_clips", false)) {
             prefs.edit().putBoolean("asked_clips", true).apply();
-            new AlertDialog.Builder(this).setTitle("Give her your face")
-                    .setMessage("A photo can only blink. Record two 10-second selfie videos and she uses your real face: first one listening (look at the camera, relaxed, nod a little, mouth closed), then one talking.")
+            new AlertDialog.Builder(this).setTitle("Give him your face")
+                    .setMessage("A photo can only blink. Record two 10-second selfie videos and he uses your real face: first one listening (look at the camera, relaxed, nod a little, mouth closed), then one talking.")
                     .setPositiveButton("Record now", (d, w) -> {
                         recordClip(CLIP_LISTEN);
                     })
@@ -1063,9 +1068,9 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         loadFace();
         if (request == CLIP_LISTEN && !clip("talk.mp4").exists())
             new AlertDialog.Builder(this).setTitle("Now the talking clip")
-                    .setMessage("10 seconds. Look at the camera and talk naturally about anything. Show your teeth when you speak. This is the clip she moves her mouth with.")
+                    .setMessage("10 seconds. Look at the camera and talk naturally about anything. Show your teeth when you speak. This is the clip he moves his mouth with.")
                     .setPositiveButton("Record", (d, w) -> recordClip(CLIP_TALK)).setNegativeButton("Later", null).show();
-        else status(clip("talk.mp4").exists() && clip("listen.mp4").exists() ? "She has your face now" : "Face updated");
+        else status(clip("talk.mp4").exists() && clip("listen.mp4").exists() ? "He has your face now" : "Face updated");
     }
 
     private boolean copy(Uri uri, File out) {
@@ -1185,7 +1190,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
 
     @Override
     public void showCode(String filename, String language, String code) {
-        logEntry(new Entry(prefs.getString("name", "Emma"), "code", code, filename));
+        logEntry(new Entry(prefs.getString("name", AppVoice.DEFAULT_NAME), "code", code, filename));
         runOnUiThread(() -> {
             codeTitle.setText(filename);
             codeText.setText(code);
@@ -1193,11 +1198,11 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         });
     }
 
-    // ---------- Sharing photos, videos, audio and files with her ----------
+    // ---------- Sharing photos, videos, audio and files with him ----------
 
     private void addMenu() {
         String[] items = {"Photo", "Video", "Audio", "File (code, text, notes)", "Take a photo now"};
-        new AlertDialog.Builder(this).setTitle("Share with " + prefs.getString("name", "Emma"))
+        new AlertDialog.Builder(this).setTitle("Share with " + prefs.getString("name", AppVoice.DEFAULT_NAME))
                 .setItems(items, (d, which) -> {
                     switch (which) {
                         case 0: pick("image/*", ADD_IMAGE); break;
@@ -1226,7 +1231,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         startActivityForResult(Intent.createChooser(i, "Choose"), code);
     }
 
-    /** Handles a shared item off the main thread, then tells her about it. */
+    /** Handles a shared item off the main thread, then tells him about it. */
     private void handleShared(int code, Intent data) {
         String extra = input.getText().toString().trim();
         input.setText("");
@@ -1300,7 +1305,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         });
     }
 
-    /** Prepares one photo or video for her (saved to her workspace, attached to the next message); returns what to tell her. */
+    /** Prepares one photo or video for him (saved to his workspace, attached to the next message); returns what to tell him. */
     private String shareOne(int code, Uri uri, Bitmap thumb, String extra, boolean fromGlasses) throws Exception {
         String what;
         if (code == ADD_IMAGE) {
@@ -1347,7 +1352,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
             byte[] bytes = readUri(uri, 24 * 1024 * 1024);
             if (bytes == null) throw new Exception("that audio is over 24 MB");
             saveMedia(fname, bytes);
-            if (!ai.configured()) throw new Exception("add an AI key in Settings so she can listen to audio");
+            if (!ai.configured()) throw new Exception("add an AI key in Settings so he can listen to audio");
             status("Listening to it...");
             String mime = getContentResolver().getType(uri);
             String heard = ai.transcribeFile(bytes, fname, mime == null ? "audio/mpeg" : mime);
@@ -1537,10 +1542,10 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         return t;
     }
 
-    /** The last full thing she said, for reporting from the live caption. */
+    /** The last full thing he said, for reporting from the live caption. */
     private volatile String lastReply = "";
 
-    /** Long-press on the live caption: report what she just said; it's hidden in chat and she stops talking. */
+    /** Long-press on the live caption: report what he just said; it's hidden in chat and he stops talking. */
     private void reportCaption() {
         String what = lastReply == null || lastReply.isEmpty() ? (caption == null ? "" : caption.getText().toString()) : lastReply;
         if (what.trim().isEmpty()) { status("Nothing to report yet"); return; }
@@ -1619,7 +1624,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         }
 
         if ("link".equals(e.kind)) {
-            // 4.3.1: a link card she posted with share_link.
+            // 4.3.1: a link card he posted with share_link.
             wrap.addView(ChatLinks.preview(this, e.extra, e.text == null ? "" : e.text, features.web.web, features.web::openBrowser));
             if (!me) addReport(wrap, e);
             return wrap;
@@ -1683,7 +1688,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         page.addView(chatScroll, new LinearLayout.LayoutParams(-1, 0, 1f));
         if (chatLog.isEmpty()) {
             TextView empty = new TextView(this);
-            empty.setText("Talk or type and everything shows up here: what you said, what " + prefs.getString("name", "Emma")
+            empty.setText("Talk or type and everything shows up here: what you said, what " + prefs.getString("name", AppVoice.DEFAULT_NAME)
                     + " said, code and pictures. Long-press a message to copy it. Ask for a sketch, draft or blueprint and it appears here. Links open in the "
                     + "in-app browser; pictures and videos preview right here.");
             empty.setTextColor(0xFF888888);
@@ -1709,7 +1714,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
             String msg = box.getText().toString().trim();
             if (msg.isEmpty()) return;
             box.setText("");
-            // 4.4: links in a typed message are opened and read first ("Reading link..."), then she answers.
+            // 4.4: links in a typed message are opened and read first ("Reading link..."), then he answers.
             if (features != null && ChatLinks.hasLinks(msg)) features.links.readThen(msg, () -> live.typed(msg));
             else live.typed(msg);
         });
@@ -1781,7 +1786,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
 
     @Override
     public void showImage(File f, String caption) {
-        logEntry(new Entry(prefs.getString("name", "Emma"), "image", caption == null ? "" : caption, f.getAbsolutePath()));
+        logEntry(new Entry(prefs.getString("name", AppVoice.DEFAULT_NAME), "image", caption == null ? "" : caption, f.getAbsolutePath()));
         runOnUiThread(() -> showImageFull(f, caption));
     }
 
@@ -1811,7 +1816,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         dir.mkdirs();
         File f = new File(dir, "look-" + System.currentTimeMillis() + ".jpg");
         try (FileOutputStream o = new FileOutputStream(f)) { o.write(out.toByteArray()); }
-        logEntry(new Entry(prefs.getString("name", "Emma"), "image", "What I saw (" + (back ? "back" : "front") + " camera)", f.getAbsolutePath()));
+        logEntry(new Entry(prefs.getString("name", AppVoice.DEFAULT_NAME), "image", "What I saw (" + (back ? "back" : "front") + " camera)", f.getAbsolutePath()));
         String d = ai.see("data:image/jpeg;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP),
                 question == null || question.isEmpty() ? "What do you see?" : question);
         status("");
@@ -1887,7 +1892,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
             return "Gemini says: " + sb;
         }
         if (ai.gemini() ? ai.openaiKey.trim().isEmpty() : !ai.onlineConfigured())
-            return ai.gemini() ? "Her brain is on Gemini and no OpenAI key is saved, so I can't reach ChatGPT. Add an OpenAI key in Settings to use it."
+            return ai.gemini() ? "His brain is on Gemini and no OpenAI key is saved, so I can't reach ChatGPT. Add an OpenAI key in Settings to use it."
                     : "No OpenAI key, so I can't reach ChatGPT.";
         status("Asking ChatGPT...");
         String r = ai.askChatGpt(question);
@@ -1982,7 +1987,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
 
     // ---------- 3.9 Smart glasses (Features.Host) ----------
 
-    /** The glasses button: start talking, or stop her if she's talking. */
+    /** The glasses button: start talking, or stop him if he's talking. */
     @Override
     public boolean talkNow() {
         runOnUiThread(() -> {
@@ -1997,7 +2002,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
 
     @Override public void hush() { if (live != null) live.hush(); }
 
-    /** Attaches pictures and asks her about them, spoken (a glasses photo or video). */
+    /** Attaches pictures and asks him about them, spoken (a glasses photo or video). */
     @Override
     public void askAbout(java.util.List<String> dataUrls, String text) {
         for (String d : dataUrls) ai.attachImage(d);
@@ -2011,7 +2016,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
     /** 4.3.1: a link card in the chat (share_link). */
     @Override
     public void postLink(String url, String title) {
-        String who = prefs.getString("name", "Emma");
+        String who = prefs.getString("name", AppVoice.DEFAULT_NAME);
         runOnUiThread(() -> transcript.append(transcript.length() > 0 ? "\n\n" : "").append(who).append(": ")
                 .append(title == null || title.isEmpty() ? "" : title + " ").append(url));
         logEntry(new Entry(who, "link", title == null ? "" : title, url));
@@ -2059,7 +2064,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         });
     }
 
-    /** Her face right now (video loop or animated photo), for VR mode and external displays. UI thread only. */
+    /** His face right now (video loop or animated photo), for VR mode and external displays. UI thread only. */
     @Override
     public Bitmap faceFrame(int w, int h) {
         if (w <= 0 || h <= 0) return null;
@@ -2075,7 +2080,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         return b;
     }
 
-    /** 4.0 History: the old conversation goes back on the chat screen and into her memory; new lines continue it. */
+    /** 4.0 History: the old conversation goes back on the chat screen and into his memory; new lines continue it. */
     @Override public void resumeConversation(long id, String title, List<String[]> lines) {
         ai.restore(lines);
         runOnUiThread(() -> {

@@ -7,7 +7,7 @@ import android.content.SharedPreferences;
  * 4.2 Whisper boost: makes a whisper loud enough to hear and understand, on the phone, before turn-taking,
  * the wake phrase, or transcription see it. A rumble filter, then a gain that rises fast for quiet speech
  * (up to +30 dB) but stays low on silence so room hiss isn't pumped up, then a soft limiter so nothing clips.
- * Also notices when you whispered, so she can answer softly ("Whisper back").
+ * Also notices when you whispered, so he can answer softly ("Whisper back").
  */
 final class Whisper {
     static final String PREF = "whisper_boost", PREF_BACK = "whisper_back";
@@ -18,7 +18,7 @@ final class Whisper {
 
     /**
      * 4.2.2: Whisper boost and Whisper back start off. With them on, room noise was boosted into fake "speech"
-     * (she answered things you never said) and normal speech on quiet mics counted as a whisper, so she
+     * (he answered things you never said) and normal speech on quiet mics counted as a whisper, so he
      * replied at 40% volume. Turns both off once on update; you can turn them back on in Always listening.
      */
     private static void migrate(Context c) {

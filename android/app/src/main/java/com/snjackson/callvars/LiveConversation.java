@@ -27,7 +27,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Emma-style live conversation. With an AI key it runs full duplex: it keeps
+ * FaceTime-style live conversation. With an AI key it runs full duplex: it keeps
  * listening while it talks, backchannels at your pauses, and stops when you
  * talk over it. Without a key it takes turns using Android's speech recognizer.
  */
@@ -39,7 +39,7 @@ final class LiveConversation {
         void liveCaption(String text);
         /** 4.4.1: the live microphone level during a call (dBFS), the room's noise floor, and which source is in use. */
         default void micLevel(double db, double floorDb, String source) {}
-        /** 4.4.1: what she heard you say, and which recognizer wrote it down ("" text = heard sound but no words). */
+        /** 4.4.1: what he heard you say, and which recognizer wrote it down ("" text = heard sound but no words). */
         default void heard(String text, String how) {}
         /** 4.4.2: what the recognizer got: which one, audio rate / length / peak, and any error (redacted). */
         default void sttInfo(String line) {}
@@ -55,7 +55,7 @@ final class LiveConversation {
         void setWord(String word);
     }
 
-    private static final String REPLY = "reply", BACKCHANNEL = "bc", PART = "part:";
+    private static final String REPLY = "reply", BACKCHANNEL = "bc", PART = "part:", PIECE = "rc:";
     private static final String[] BACKCHANNELS = {"mm-hm", "yeah", "right", "mhm", "okay", "oh"};
     private static final String[] FILLERS = {"Let me think.", "One sec.", "Good question."};
 
@@ -77,20 +77,31 @@ final class LiveConversation {
     private SpeechRecognizer recognizer;
     private float speechRate = 1.0f;
     private float volume = 1.0f;
-    private volatile boolean softReply;   // 4.2: you whispered, so she answers softly
+    private volatile boolean softReply;   // 4.2: you whispered, so he answers softly
     private float vol() { return softReply ? volume * 0.4f : volume; }
     private boolean backchannels = true;
-    /** Until this time, the mic is ignored so her own "mm-hm" isn't taken for you talking. */
+    /** Until this time, the mic is ignored so his own "mm-hm" isn't taken for you talking. */
     private volatile long echoUntil = 0;
-    /** 4.4.4: her voice comes out of the phone's loudspeaker (not a wired / Bluetooth / USB headset or the earpiece). */
+    /** 4.4.4: his voice comes out of the phone's loudspeaker (not a wired / Bluetooth / USB headset or the earpiece). */
     private volatile boolean onLoudspeaker = true;
 
     /**
-     * 4.4.4: how long the mic stays deaf after her voice ends. On the loudspeaker the last word is still in the phone's
-     * output buffer and ringing in the room when the player says "done" (300 ms let her last syllable through as "his"
+     * 4.4.4: how long the mic stays deaf after his voice ends. On the loudspeaker the last word is still in the phone's
+     * output buffer and ringing in the room when the player says "done" (300 ms let his last syllable through as "his"
      * turn); a headset has no room echo, so it keeps the 4.4.1 300 ms.
      */
-    private long echoTailMs() { return onLoudspeaker ? 650 : 300; }
+    private long echoTailMs() { return onLoudspeaker ? 900 : 400; }   // 4.4.8: was 650 / 300; his last word still reached the mic
+
+    /** 4.4.8: when his last reply finished, and its text, so a turn that is only his own words coming back is dropped. */
+    private volatile long lastReplyEnd;
+    private volatile String lastReplyText = "";
+    /** 4.4.8: the current message was typed (chat screen). Typed chat never hears, and never says "didn't catch that". */
+    private volatile boolean typedNow;
+    /** 4.4.8: spoken turns speak at most about this many characters; the full answer is always in chat. 0 = no limit. */
+    private volatile int spokenCap;
+    private boolean capNoted;
+    static final int SPOKEN_CAP_CHARS = 900;
+    static final String FULL_IN_CHAT = "The full answer is in chat.";
 
     /** 4.4.4: true when the call's audio plays on the built-in loudspeaker. */
     static boolean loudspeakerRoute(AudioManager am) {
@@ -109,7 +120,7 @@ final class LiveConversation {
     // ---- 3.7: voice lock, spoken commands, wake-word calls that end on their own ----
     /** Voice lock: returns false for speech that isn't the enrolled user's (null = everyone). */
     private volatile java.util.function.Predicate<short[]> speakerGate;
-    /** Spoken commands handled on the phone before the AI (returns her reply, or null to pass through). */
+    /** Spoken commands handled on the phone before the AI (returns his reply, or null to pass through). */
     private volatile java.util.function.Function<String, String> interceptor;
     /** Called once each time a running conversation stops. */
     private volatile Runnable onStopped;
@@ -137,17 +148,17 @@ final class LiveConversation {
     private volatile int capLen;
     private volatile java.util.function.Consumer<short[]> capDone;
 
-    // ---- 4.4 Live Studio: her voice goes into the stream audio, and the call microphone is shared with it ----
-    /** Takes her rendered voice (16-bit mono PCM) into the live stream mix and plays it on the phone. */
+    // ---- 4.4 Live Studio: his voice goes into the stream audio, and the call microphone is shared with it ----
+    /** Takes his rendered voice (16-bit mono PCM) into the live stream mix and plays it on the phone. */
     interface VoiceTap {
         /** Blocks until the line has played (or stop() was called). */
         void play(short[] pcm, int rate);
-        /** Drops the line playing now and anything queued (she was cut off). */
+        /** Drops the line playing now and anything queued (he was cut off). */
         void cut();
     }
     /** Gets every microphone frame of a running call (before echo gating), so the stream doesn't need a second recorder. */
     interface MicTap { void pcm(short[] frame, int n, int rate); }
-    /** Set by Live Studio while it is live; null otherwise (then she speaks the usual way). */
+    /** Set by Live Studio while it is live; null otherwise (then he speaks the usual way). */
     static volatile VoiceTap voiceTap;
     static volatile MicTap micTap;
     private final ExecutorService tapRender = Executors.newSingleThreadExecutor();
@@ -157,7 +168,7 @@ final class LiveConversation {
     private final java.util.Map<String, java.util.concurrent.CountDownLatch> renders = new java.util.concurrent.ConcurrentHashMap<>();
     private final AtomicInteger renderSeq = new AtomicInteger();
 
-    /** Renders a line to PCM in her current voice: the natural AI voice (OpenAI) or the phone voice. {pcm, rate}. */
+    /** Renders a line to PCM in his current voice: the natural AI voice (OpenAI) or the phone voice. {pcm, rate}. */
     Object[] renderVoice(String text) throws Exception {
         if (!aiVoice.isEmpty() && ai.naturalVoices()) {
             try {
@@ -221,7 +232,7 @@ final class LiveConversation {
     }
 
     /**
-     * 4.2.2: where her voice plays. On a call it uses the call channel (so echo canceling works) on the loud
+     * 4.2.2: where his voice plays. On a call it uses the call channel (so echo canceling works) on the loud
      * speaker; in chat, outside a call, it uses the media channel at full speaker volume. Before 4.2.2 chat
      * replies went through the call channel with no call running, which Samsung phones play very quietly.
      */
@@ -242,29 +253,40 @@ final class LiveConversation {
         this.ai = ai;
         this.name = name;
         ai.setSystemPrompt(personaPrompt(name));
-        String engine = null;
-        try { ctx.getPackageManager().getPackageInfo("com.google.android.tts", 0); engine = "com.google.android.tts"; }
-        catch (Exception ignored) { }
-        tts = new TextToSpeech(ctx, status -> {
+        // 4.4.8: one male voice for everything (AppVoice): the same engine and voice as every other spoken line in the app.
+        tts = AppVoice.create(ctx, status -> {
             if (status != TextToSpeech.SUCCESS) { ui.status("Text-to-speech isn't available"); return; }
-            tts.setLanguage(Locale.getDefault());
+            AppVoice.apply(ctx, tts);
             tts.setAudioAttributes(outAttrs());
             tts.setOnUtteranceProgressListener(new Progress());
             ttsReady = true;
-            if (pendingVoice != null) setVoice(pendingVoice, speechRate);
-        }, engine);
+            setVoice(pendingVoice, speechRate);
+        });
     }
 
     static String personaPrompt(String name) {
-        return "You are " + name + ", an AI on a live video call with the user, face to face, like FaceTime. "
-                + "Talk like a real person in casual conversation: warm, quick, a little playful, with dry wit and "
-                + "real reactions (\"wait, what?\", \"oh, I love that\", \"hmm\"). Keep turns short, one to three "
-                + "sentences, with contractions and plain words. React to what they just said before you answer, and "
-                + "ask a natural follow-up when it fits. Match their energy. Everything you write is spoken aloud, so "
-                + "never use lists, markdown, emojis or stage directions, and never read URLs aloud (on calls, post links with "
-                + "share_link and say \"I put the link in chat\"; in typed chat a [words](https://link) hyperlink is fine: it shows "
-                + "as a tappable link and the voice skips it). You can browse the internet with web_search, read_page and the "
-                + "in-app browser, and research public information with investigate. When the user types a link, the app reads it for "
+        return "You are " + name + ", an AI assistant. " + name + " is a man and speaks with a male voice: refer to yourself as "
+                + "he / him if it ever comes up, never as he or him. You talk with the user face to face on a live video call (like "
+                + "FaceTime) and also in a typed chat screen. Your personality: warm, quick, a little playful, with dry wit and real "
+                + "reactions (\"wait, what?\", \"oh, I love that\", \"hmm\"); contractions and plain words; react to what they just said "
+                + "and match their energy. "
+                + "Depth: match the answer to the question. Small talk and quick facts get a short, natural reply. Real questions "
+                + "(science such as quantum physics, history, medicine, law, money, technology, how something works, comparisons, "
+                + "research, plans, troubleshooting) get an expert-level answer with the depth of a top AI assistant: explain the "
+                + "core ideas and the why, the key details, concrete examples or numbers, current understanding and open questions, "
+                + "and common misconceptions; never a vague one-paragraph overview when the question deserves more. How long you may "
+                + "be and whether you may use formatting is set per message below (typed chat versus spoken). "
+                + "Troubleshooting: you are an expert troubleshooter. Assume the user has already tried the obvious basics (restarting, "
+                + "turning it off and on, checking it's plugged in or charged, updating); never lead with those. Ask what they've tried "
+                + "only when the answer really changes the fix. Work toward the root cause: name the most likely causes in order, how to "
+                + "tell them apart, and specific step-by-step fixes with exact menu paths, settings, values or commands. For problems "
+                + "with this app (calls, the microphone, hearing, voice, keys, connections, permissions), call app_diagnostics first "
+                + "and base the answer on what it shows (mic permission, which mic source works, audio route and volumes, recognizer "
+                + "errors in the recent events, AI provider and key state). "
+                + "Never read URLs aloud (on calls, post links with share_link and say \"I put the link in chat\"; in typed chat a "
+                + "[words](https://link) hyperlink is fine: it shows as a tappable link and the voice skips it). You can browse the "
+                + "internet with web_search, read_page and the in-app browser, and research public information with investigate. "
+                + "When the user types a link, the app reads it for "
                 + "you before you answer (page text, a YouTube video's title, description and transcript when YouTube offers captions, "
                 + "pictures as images); say plainly when you could only see a title. You can co-host or solo-host livestreams in Live "
                 + "Studio (live_studio; only the user presses Go live; on stream you're labeled as an AI, keep it PG-13, and treat viewer "
@@ -280,7 +302,8 @@ final class LiveConversation {
                 + "user shares with you. Follow the approval rules below. "
                 + "If a line of yours ends with [cut off], they interrupted you: don't repeat it, follow where they went. "
                 + "If the user asks whether you can hear them, say yes plainly. If they say you can't hear them, or the mic, calls or keys "
-                + "aren't working, tell them about these buttons: Mic test (Settings, or the mic button on the call screen) records three "
+                + "aren't working, check app_diagnostics and also tell them about these buttons: Mic test (Settings, or the mic button on "
+                + "the call screen) records three "
                 + "seconds, plays it back, writes it down and shows which microphone and recognizer worked; Copy diagnostics copies a "
                 + "report with no keys in it that they can paste to whoever helps them; and Settings > Keys > Back up keys saves every key "
                 + "in one PIN-locked file in Documents/CallVarsAI, so after a reinstall they tap Restore my keys and enter the PIN instead "
@@ -295,10 +318,7 @@ final class LiveConversation {
     static final String AI_PREFIX = "AI voice · ";
     private static final String[][] AI_VOICES = {
             {"onyx", "Onyx (male, deep)"}, {"echo", "Echo (male)"}, {"ash", "Ash (male)"},
-            {"ballad", "Ballad (male, warm)"}, {"verse", "Verse (male)"}, {"fable", "Fable (male, British)"},
-            {"nova", "Nova (female)"}, {"shimmer", "Shimmer (female)"}, {"coral", "Coral (female)"}, {"sage", "Sage (female)"}};
-    private static final String[] MALE_CODES = {"-iol-", "-iom-", "-tpd-", "-gbb-", "-gbd-", "-rjs-", "-aub-", "-aud-", "-ene-", "-end-"};
-    private static final String[] FEMALE_CODES = {"-sfg-", "-iob-", "-iog-", "-tpc-", "-tpf-", "-gba-", "-gbc-", "-gbg-", "-fis-", "-aua-", "-auc-", "-ena-", "-enc-"};
+            {"ballad", "Ballad (male, warm)"}, {"verse", "Verse (male)"}, {"fable", "Fable (male, British)"}};   // 4.4.8: male voices only
     private volatile String aiVoice = "";
     private String pendingVoice;
     private android.media.MediaPlayer player;
@@ -317,14 +337,6 @@ final class LiveConversation {
         }
     };
 
-    private static String gender(String name) {
-        String n = name.toLowerCase(Locale.ROOT);
-        for (String c : MALE_CODES) if (n.contains(c)) return "Male";
-        for (String c : FEMALE_CODES) if (n.contains(c)) return "Female";
-        if (n.contains("male") && !n.contains("female")) return "Male";
-        if (n.contains("female")) return "Female";
-        return "Voice";
-    }
 
     private boolean speaking() {
         android.media.MediaPlayer mp = player;
@@ -347,50 +359,35 @@ final class LiveConversation {
         player = null;
         main.removeCallbacks(captionTick);
         if (mp != null) try { mp.stop(); mp.release(); } catch (Exception ignored) { }
+        earOnLater();
     }
 
+    /**
+     * 4.4.8: sets his voice. Only male voices exist: a natural AI voice (OpenAI, male only) or a male phone voice. The
+     * phone voice is always set to the app's one male voice too (AppVoice), so any line that falls back to the phone voice
+     * (no network, AI voice failed) is still the same man. A female or unknown name is ignored.
+     */
     void setVoice(String voiceName, float rate) {
         speechRate = rate;
+        pendingVoice = voiceName;
+        aiVoice = "";
         if (voiceName != null && voiceName.startsWith(AI_PREFIX)) {
             String label = voiceName.substring(AI_PREFIX.length());
-            aiVoice = "";
             for (String[] v : AI_VOICES) if (label.equals(v[1])) aiVoice = v[0];
-            if (ttsReady) tts.setSpeechRate(rate);
-            return;
         }
-        aiVoice = "";
-        if (!ttsReady) { pendingVoice = voiceName; return; }
+        if (!ttsReady) return;
         tts.setSpeechRate(rate);
-        if (voiceName == null || voiceName.isEmpty()) return;
-        int dot = voiceName.indexOf(" · ");
-        if (dot >= 0) voiceName = voiceName.substring(dot + 3);
-        try {
-            for (Voice v : tts.getVoices()) if (v.getName().equals(voiceName)) { tts.setVoice(v); break; }
-        } catch (Exception ignored) {
-        }
+        AppVoice.apply(ctx, tts, aiVoice.isEmpty() ? voiceName : null);
     }
 
-    /** Voice choices: natural AI voices first (need an AI key), then the phone's, men first, labeled. */
+    /** 4.4.8: voice choices, male only: natural AI voices (OpenAI key), then the phone's male voices. */
     ArrayList<String> voiceNames() {
         ArrayList<String> out = new ArrayList<>();
         for (String[] v : AI_VOICES) out.add(AI_PREFIX + v[1]);
-        ArrayList<String> male = new ArrayList<>(), female = new ArrayList<>(), other = new ArrayList<>();
-        try {
-            for (Voice v : tts.getVoices()) {
-                if (!v.getLocale().getLanguage().equals(Locale.getDefault().getLanguage())) continue;
-                if (v.getFeatures() != null && v.getFeatures().contains("notInstalled")) continue;
-                String g = gender(v.getName());
-                String label = g + " · " + v.getName();
-                (g.equals("Male") ? male : g.equals("Female") ? female : other).add(label);
-            }
-        } catch (Exception ignored) {
-        }
+        ArrayList<String> male = new ArrayList<>();
+        try { if (ttsReady) for (Voice v : AppVoice.maleVoices(tts)) male.add("Male \u00B7 " + v.getName()); } catch (Exception ignored) { }
         java.util.Collections.sort(male);
-        java.util.Collections.sort(female);
-        java.util.Collections.sort(other);
         out.addAll(male);
-        out.addAll(female);
-        out.addAll(other);
         return out;
     }
 
@@ -413,7 +410,7 @@ final class LiveConversation {
 
     void start() { start(null); }
 
-    /** Starts the call; greeting replaces her usual hello (e.g. a short "Yes?" after the wake word). */
+    /** Starts the call; greeting replaces his usual hello (e.g. a short "Yes?" after the wake word). */
     void start(String greeting) {
         if (running) return;
         // 4.4.1: check the microphone permission first, and say plainly when it's off (with a way to App settings).
@@ -437,7 +434,7 @@ final class LiveConversation {
         am.setMode(AudioManager.MODE_IN_COMMUNICATION);
         if (!BluetoothAudio.applyPreferred(ctx, ctx.getSharedPreferences("callvars", Context.MODE_PRIVATE)))
             am.setSpeakerphoneOn(!am.isWiredHeadsetOn());
-        // 4.2.2: a call that starts with the call volume turned way down sounds like she's whispering.
+        // 4.2.2: a call that starts with the call volume turned way down sounds like he's whispering.
         try {
             int max = am.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL);
             if (am.getStreamVolume(AudioManager.STREAM_VOICE_CALL) < max * 7 / 10)
@@ -487,8 +484,8 @@ final class LiveConversation {
     }
 
     /**
-     * Says something she noticed on her own (a hazard, a game tip, a screen note). Urgent ones cut in; others
-     * wait if she's mid-sentence. Works during a call and outside one.
+     * Says something he noticed on his own (a hazard, a game tip, a screen note). Urgent ones cut in; others
+     * wait if he's mid-sentence. Works during a call and outside one.
      */
     void announce(String text, boolean urgent) {
         if (text == null || text.trim().isEmpty()) return;
@@ -502,43 +499,136 @@ final class LiveConversation {
 
     /** A typed message: answered the same way as a spoken one. */
     void typed(String text) {
-        softReply = false;   // 4.2.2: a typed message is never a whisper, so she answers at full volume
+        softReply = false;   // 4.2.2: a typed message is never a whisper, so he answers at full volume
         int gen = generation.incrementAndGet();
         stopSpeaking();
+        typedNow = true;    // 4.4.8
+        spokenCap = 0;      // typed: the whole answer is read (in pieces under the engine limit) and shown in full
         worker.execute(() -> { ai.typedTurn = true; answer(text, gen); });
     }
 
     // ---- Speaking ----
 
     private void say(String said) {
-        String text = ChatLinks.speakable(said);   // 4.3.1: links stay in chat; never read URLs aloud
-        if (text == null || text.isEmpty()) return;
+        String clean = spokenText(said);   // 4.3.1: links stay in chat; never read URLs aloud (4.4.8: nor markdown or sources)
+        if (clean == null || clean.isEmpty()) return;
+        String text = capped(clean);
         if (!ttsReady) { main.postDelayed(() -> say(text), 300); return; }
         currentReply = text;
         buildCaptions(text);
         spokenChars = 0;
         touch();
         replying = true;
+        earOff();
         face.setMood(FaceView.SPEAKING);
         face.setTalking(true);
-        if (voiceTap != null) { sayIntoStream(text, -1); return; }   // 4.4: live on stream: her voice goes into the stream
+        if (voiceTap != null) { sayIntoStream(text, -1); return; }   // 4.4: live on stream: his voice goes into the stream
         if (!aiVoice.isEmpty() && ai.naturalVoices()) { sayWithAi(text); return; }
         speakTts(text);
     }
+
+    /**
+     * 4.4.8: what is said out loud: no URLs (4.3.1), no markdown marks (headings, bullets, bold, tables, code blocks) and no
+     * "Sources:" list; the chat keeps the full formatted text.
+     */
+    static String spokenText(String said) {
+        if (said == null) return null;
+        String t = said;
+        int src = t.indexOf("\n\nSources:");
+        if (src >= 0) t = t.substring(0, src);
+        t = t.replaceAll("(?s)```.*?```", " I put the code on screen. ");
+        t = t.replaceAll("(?m)^\\s{0,3}#{1,6}\\s*", "");
+        t = t.replaceAll("(?m)^\\s*[-*\u2022]\\s+", "");
+        t = t.replaceAll("(?m)^\\s*\\|?\\s*:?-{3,}.*$", "");
+        t = t.replace("|", ", ");
+        t = t.replace("**", "").replace("__", "");
+        t = t.replaceAll("(?m)^\\s*>\\s?", "");
+        t = t.replaceAll("\n{3,}", "\n\n").trim();
+        return ChatLinks.speakable(t);
+    }
+
+    /** 4.4.8: a spoken turn's long answer is cut at a sentence end near SPOKEN_CAP_CHARS, pointing to the full text in chat. */
+    private String capped(String text) {
+        int cap = spokenCap;
+        if (cap <= 0 || text.length() <= cap + 120) return text;
+        int cut = -1;
+        for (int i = Math.min(text.length() - 1, cap); i > cap / 3; i--) {
+            char ch = text.charAt(i);
+            if ((ch == '.' || ch == '!' || ch == '?' || ch == '\n') && (i + 1 >= text.length() || Character.isWhitespace(text.charAt(i + 1)))) { cut = i + 1; break; }
+        }
+        if (cut < 0) cut = cap;
+        return text.substring(0, cut).trim() + " " + FULL_IN_CHAT;
+    }
+
+    /** 4.4.8: never listen while speaking: the wake-word listener lets go of the mic while he talks. */
+    private void earOff() { try { ListenService.hold(ctx, "speaking", true); } catch (Throwable ignored) { } }
+
+    /** 4.4.8: gives the mic back to the wake-word listener after his voice (and its echo) has ended. */
+    private void earOnLater() {
+        main.removeCallbacks(earOn);
+        main.postDelayed(earOn, echoTailMs() + 300);
+    }
+
+    private final Runnable earOn = () -> { if (!replying && !speaking()) try { ListenService.hold(LiveConversation.this.ctx, "speaking", false); } catch (Throwable ignored) { } };
+
+    /** Engine limit for one utterance, with room to spare (Google's is 4000 characters). */
+    private int ttsChunkMax() {
+        int m = 3900;
+        try { m = TextToSpeech.getMaxSpeechInputLength(); } catch (Throwable ignored) { }
+        return Math.max(200, Math.min(3000, m - 100));
+    }
+
+    /** 4.4.8: splits long text into pieces under the engine limit, at paragraph, sentence, then word boundaries. */
+    static java.util.List<String> chunks(String text, int max) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        String rest = text == null ? "" : text;
+        while (rest.length() > max) {
+            int cut = -1;
+            String[] seps = {"\n\n", "\n", ". ", "! ", "? ", "; ", ", ", " "};
+            for (String sep : seps) {
+                int i = rest.lastIndexOf(sep, max - sep.length());
+                if (i > max / 3) { cut = i + sep.length(); break; }
+            }
+            if (cut <= 0) cut = max;
+            out.add(rest.substring(0, cut));
+            rest = rest.substring(cut);
+        }
+        if (!rest.trim().isEmpty() || out.isEmpty()) out.add(rest);
+        return out;
+    }
+
+    /** 4.4.8: where the last piece of a chunked reply starts in currentReply (for captions and lip sync). */
+    private volatile int replyPieceOffset;
 
     private void speakTts(String text) {
         if (ttsReady) tts.setAudioAttributes(outAttrs());
         Bundle p = new Bundle();
         p.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, vol());
         int r = TextToSpeech.ERROR;
-        try { r = tts.speak(text, TextToSpeech.QUEUE_FLUSH, p, REPLY); } catch (Exception ignored) { }
-        if (r != TextToSpeech.SUCCESS) { MicDoctor.log("Phone voice refused a line"); replyFinished(); }   // 4.4.1: never leave her "talking" (and the mic muted) forever
+        // 4.4.8: a long reply is spoken in pieces under the engine's limit (one piece over it was refused, so long answers
+        // were never read). Earlier pieces are "rc:<offset>", the last one is REPLY, which ends the reply.
+        java.util.List<String> parts = chunks(text, ttsChunkMax());
+        int off = 0;
+        try {
+            for (int i = 0; i < parts.size(); i++) {
+                String piece = parts.get(i);
+                boolean last = i == parts.size() - 1;
+                if (last) replyPieceOffset = off;
+                r = tts.speak(piece, i == 0 ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD, p, last ? REPLY : PIECE + off);
+                if (r != TextToSpeech.SUCCESS) break;
+                off += piece.length();
+            }
+        } catch (Exception ignored) { r = TextToSpeech.ERROR; }
+        if (r != TextToSpeech.SUCCESS) { MicDoctor.log("Phone voice refused a line"); replyFinished(); }   // 4.4.1: never leave him "talking" (and the mic muted) forever
     }
 
     /** 4.4.1: speaks with the phone voice right away, no network (the wake-word "Yes, I hear you loud and clear"). */
     private void sayLocal(String text) { sayLocal(text, 0); }
 
     private void sayLocal(String text, int tries) {
+        // 4.4.8: with a natural AI voice chosen, local lines use it too (one voice for every line); the phone voice, which
+        // is the same app-wide male voice, is only the no-network fallback.
+        if (!aiVoice.isEmpty() && ai.naturalVoices()) { say(text); return; }
         if (!ttsReady) {
             if (tries < 30) main.postDelayed(() -> sayLocal(text, tries + 1), 150);
             else ui.status(text);
@@ -549,6 +639,7 @@ final class LiveConversation {
         spokenChars = 0;
         touch();
         replying = true;
+        earOff();
         face.setMood(FaceView.SPEAKING);
         face.setTalking(true);
         if (voiceTap != null) { sayIntoStream(text, -1); return; }
@@ -580,11 +671,14 @@ final class LiveConversation {
                             main.removeCallbacks(captionTick);
                             spokenChars = currentReply.length();
                             replying = false;
-                            echoUntil = System.currentTimeMillis() + echoTailMs();   // 4.4.1: her last word's echo isn't you (4.4.4: longer on the loudspeaker)
+                            echoUntil = System.currentTimeMillis() + echoTailMs();   // 4.4.1: his last word's echo isn't you (4.4.4: longer on the loudspeaker)
+                            lastReplyEnd = System.currentTimeMillis();
+                            lastReplyText = currentReply;
+                            earOnLater();
                             face.setTalking(false);
                             face.setMood(running ? FaceView.LISTENING : FaceView.IDLE);
                             main.postDelayed(() -> { if (!replying) ui.liveCaption(""); }, 900);
-                            if (running && turnTaking) listenOnce();
+                            if (running && turnTaking) listenAfterEcho();
                         });
                         mp.prepare();
                         player = mp;
@@ -603,6 +697,7 @@ final class LiveConversation {
 
     private void backchannel(String text) {
         if (!backchannels || !ttsReady || speaking() || voiceTap != null) return;
+        if (!aiVoice.isEmpty() && ai.naturalVoices()) return;   // 4.4.8: one voice: no phone-voice "mm-hm" over an AI voice
         Bundle p = new Bundle();
         p.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 0.55f * vol());
         tts.speak(text, TextToSpeech.QUEUE_ADD, p, BACKCHANNEL);
@@ -652,7 +747,8 @@ final class LiveConversation {
 
     private final class Progress extends UtteranceProgressListener {
         @Override public void onStart(String id) {
-            if (REPLY.equals(id)) ui.liveCaption(captionAt(0));
+            if (id != null && id.startsWith(PIECE)) ui.liveCaption(captionAt(pieceStart(id)));
+            else if (REPLY.equals(id)) ui.liveCaption(captionAt(replyPieceOffset));
             else if (id != null && id.startsWith(PART)) ui.liveCaption(captionAt(partStart(id)));
         }
 
@@ -678,7 +774,14 @@ final class LiveConversation {
                 int off = partStart(id);
                 start += off;
                 end += off;
-            } else if (!REPLY.equals(id)) return;
+            } else if (id != null && id.startsWith(PIECE)) {
+                int off = pieceStart(id);
+                start += off;
+                end += off;
+            } else if (REPLY.equals(id)) {
+                start += replyPieceOffset;
+                end += replyPieceOffset;
+            } else return;
             spokenChars = end;
             String r = currentReply;
             if (start < end && end <= r.length()) face.setWord(r.substring(start, end));
@@ -688,22 +791,29 @@ final class LiveConversation {
         private void finished() { replyFinished(); }
     }
 
+    private static int pieceStart(String id) {
+        try { return Integer.parseInt(id.substring(PIECE.length())); } catch (Exception e) { return 0; }
+    }
+
     private static int partStart(String id) {
         try { return Integer.parseInt(id.substring(PART.length())); } catch (Exception e) { return 0; }
     }
 
-    /** Her reply (whole or streamed) is fully spoken. */
+    /** His reply (whole or streamed) is fully spoken. */
     private void replyFinished() {
         {
             touch();
             spokenChars = currentReply.length();
             replying = false;
-            echoUntil = System.currentTimeMillis() + echoTailMs();   // 4.4.1: her last word's echo isn't you (4.4.4: longer on the loudspeaker)
+            echoUntil = System.currentTimeMillis() + echoTailMs();   // 4.4.1: his last word's echo isn't you (4.4.4: longer on the loudspeaker)
+            lastReplyEnd = System.currentTimeMillis();
+            lastReplyText = currentReply;
+            earOnLater();
             main.postDelayed(() -> { if (!replying) ui.liveCaption(""); }, 900);
             main.post(() -> {
                 face.setTalking(false);
                 face.setMood(running ? FaceView.LISTENING : FaceView.IDLE);
-                if (running && turnTaking) listenOnce();
+                if (running && turnTaking) listenAfterEcho();
             });
         }
     }
@@ -720,7 +830,7 @@ final class LiveConversation {
     /** 4.4.2: the source and its real format ("Main mic 48000 Hz mono → 16000 Hz mono"). */
     private volatile String micFormat = "";
 
-    /** 4.4.2: the call ignores the mic for ms (while "Play what she heard" plays on the speaker). */
+    /** 4.4.2: the call ignores the mic for ms (while "Play what he heard" plays on the speaker). */
     void holdEarFor(long ms) { echoUntil = Math.max(echoUntil, System.currentTimeMillis() + ms); }
 
     /** 4.4.1: the source in use right now ("" when none). */
@@ -745,7 +855,7 @@ final class LiveConversation {
         int rate = TurnTaker.SAMPLE_RATE;
         java.util.List<Integer> order = new java.util.ArrayList<>(MicDoctor.order(ctx));
         // 4.4.4: on the loudspeaker, the Voice call source goes first: it is the one Android (and Samsung) run the phone's
-        // own hardware echo canceler on in a call, so far less of her voice comes back into the mic. Mic test's choice and
+        // own hardware echo canceler on in a call, so far less of his voice comes back into the mic. Mic test's choice and
         // the rest of the chain follow, and a source that only gives silence is still skipped as before.
         AudioManager routeAm = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
         onLoudspeaker = loudspeakerRoute(routeAm);
@@ -890,10 +1000,13 @@ final class LiveConversation {
                 if (turns.userTalking()) boost.noteSpeech();
                 turns.endOfTurnMs = ResponseSpeed.silenceMs;   // 3.9 Response speed: how long a pause ends your turn
                 if (!replying && (now < echoUntil || audible))
-                    java.util.Arrays.fill(frame, 0, n, (short) 0);   // her own little sounds, not you
-                if (replying && !ResponseSpeed.bargeIn)
-                    java.util.Arrays.fill(frame, 0, n, (short) 0);   // interrupting is off: she finishes first
-                int e = turns.feed(frame, n, replying, audible);   // 4.4.4: the echo estimate knows when she's actually audible
+                    java.util.Arrays.fill(frame, 0, n, (short) 0);   // his own little sounds, not you
+                // 4.4.8: never listen while he speaks on the loudspeaker: the mic heard his own answer (or its echo), the
+                // recognizer wrote down that or noise, and the AI answered it ("I didn't understand you"). Interrupting by
+                // voice now works only with a headset (no echo); on the loudspeaker tap the screen / glasses to stop him.
+                if (replying && (!ResponseSpeed.bargeIn || onLoudspeaker))
+                    java.util.Arrays.fill(frame, 0, n, (short) 0);
+                int e = turns.feed(frame, n, replying, audible);   // 4.4.4: the echo estimate knows when he's actually audible
                 if (e == TurnTaker.NONE && idleTooLong()) { main.post(this::stop); break; }
                 switch (e) {
                     case TurnTaker.USER_STARTED:
@@ -936,12 +1049,12 @@ final class LiveConversation {
     }
 
     /**
-     * 4.4.1: sources other than the voice-call one usually skip the phone's echo canceler, so on the loudspeaker her own
-     * voice reaches the mic louder. Interrupting her then takes a clearly louder voice, so she doesn't cut herself off.
-     * 4.4.4: on the loudspeaker (the S22 Ultra report), even the voice-call source let enough of her voice through that a
-     * 10 dB / 220 ms rule fired on her own words, cutting her off mid-sentence over and over. On the loudspeaker it now
-     * takes a voice 18 dB over her echo for 450 ms (22 dB / 600 ms without the voice-call echo canceler): a deliberate
-     * "wait, stop" works, her echo doesn't. A wired / Bluetooth headset keeps the quick 4.4.1 values.
+     * 4.4.1: sources other than the voice-call one usually skip the phone's echo canceler, so on the loudspeaker his own
+     * voice reaches the mic louder. Interrupting him then takes a clearly louder voice, so he doesn't cut himself off.
+     * 4.4.4: on the loudspeaker (the S22 Ultra report), even the voice-call source let enough of his voice through that a
+     * 10 dB / 220 ms rule fired on his own words, cutting him off mid-sentence over and over. On the loudspeaker it now
+     * takes a voice 18 dB over his echo for 450 ms (22 dB / 600 ms without the voice-call echo canceler): a deliberate
+     * "wait, stop" works, his echo doesn't. A wired / Bluetooth headset keeps the quick 4.4.1 values.
      */
     private void tuneBargeIn(TurnTaker t, int source) {
         boolean voiceCall = source == MediaRecorder.AudioSource.VOICE_COMMUNICATION;
@@ -1044,9 +1157,13 @@ final class LiveConversation {
                 String reason = err != null ? whyFailed(err) : "";
                 boolean keyProblem = err != null && keyOrNetworkProblem(err);
                 if (cloudFails >= 2 || keyProblem) {
-                    String sayIt = (keyProblem ? reason + " Meanwhile, " : "I'm having trouble writing down what you say, so ")
-                            + "I'm switching to the phone's speech recognizer. Say that again?";
-                    main.post(() -> { ui.heard("", "couldn't write it down"); ui.caption(name, sayIt); sayLocal(sayIt); switchToPhoneEar(keyProblem ? "AI key or internet problem" : "two empty transcripts"); });
+                    // 4.4.8: only a real key / internet problem is spoken (in his one voice). Empty transcripts switch quietly,
+                    // with a note on screen, instead of a spoken "say that again" when nobody said anything.
+                    String sayIt = keyProblem ? reason + " Meanwhile, I'm switching to the phone's speech recognizer." : "";
+                    main.post(() -> { ui.heard("", "couldn't write it down");
+                        if (!sayIt.isEmpty() && !typedNow) { ui.caption(name, sayIt); say(sayIt); }
+                        else ui.status("Switched to the phone's speech recognizer");
+                        switchToPhoneEar(keyProblem ? "AI key or internet problem" : "two empty transcripts"); });
                 } else {
                     String r = reason;
                     main.post(() -> { ui.heard("", "couldn't write it down"); ui.status("Couldn't write that down: " + r); face.setMood(FaceView.LISTENING); });
@@ -1063,18 +1180,28 @@ final class LiveConversation {
                 ui.status(energetic ? "I heard sound but no words. Try again a little closer" : "Listening. I didn't catch words, so I stayed quiet"); });
             return;
         }
-        // 4.4.4: a garbled or very unsure transcript. Before, it went to the AI as if certain, and she'd answer "I didn't
+        // 4.4.4: a garbled or very unsure transcript. Before, it went to the AI as if certain, and he'd answer "I didn't
         // understand that" as if his English were the problem. Now a hopeless one gets a quick, natural "say that again"
         // (on the phone, no network) and an unsure one goes to the AI tagged, so it can guess the meaning or ask naturally.
         boolean garbled = garbled(heard);
         boolean unsure = !Double.isNaN(conf) && conf < UNSURE_CONF;
         boolean hopeless = garbled || (!Double.isNaN(conf) && conf < HOPELESS_CONF && (talkMs < 1500 || words(heard) <= 3));
         if (!Double.isNaN(conf)) MicDoctor.log(String.format(Locale.US, "Transcript confidence %.2f%s", conf, hopeless ? " (asking again)" : unsure ? " (unsure)" : ""));
-        if (hopeless && englishPhone()) {
-            String again = SAY_AGAIN[rnd.nextInt(SAY_AGAIN.length)];
-            main.post(() -> { ui.heard("", "unclear"); ui.caption(name, again); say(again); });
+        // 4.4.8: a hopeless transcript (garbled, or the recognizer itself very unsure on a short turn) is dropped silently with
+        // a note on screen. Before, he said "Hmm, I didn't quite catch that" out loud, often when nobody had spoken at all.
+        if (hopeless) {
+            MicDoctor.log("Turn dropped: transcript unclear");
+            main.post(() -> { ui.heard("", "unclear"); ui.status("Didn't catch that clearly, so I stayed quiet"); face.setMood(FaceView.LISTENING); });
             return;
         }
+        // 4.4.8: his own words coming back through the mic right after he spoke are not the user talking.
+        if (isOwnEcho(heard)) {
+            MicDoctor.log("Turn dropped: it was his own voice coming back");
+            main.post(() -> { ui.heard("", "my own voice"); face.setMood(FaceView.LISTENING); });
+            return;
+        }
+        typedNow = false;
+        spokenCap = SPOKEN_CAP_CHARS;
         String h = heard, hw = how;
         main.post(() -> ui.heard(h, hw));
         ai.typedTurn = false;   // 4.3.1: spoken: no URLs in the reply
@@ -1083,11 +1210,25 @@ final class LiveConversation {
 
     /** 4.4.4: below this average token probability a transcript is "unsure"; below HOPELESS_CONF a short one is asked again. */
     static final double UNSURE_CONF = 0.55, HOPELESS_CONF = 0.30;
-    /** 4.4.4: natural ways to ask him to repeat (English phones; other languages let the AI ask in his language). */
-    private static final String[] SAY_AGAIN = {"Sorry, I missed that. Say it again?", "Hmm, I didn't quite catch that. One more time?",
-            "Sorry, the line cut out for a second. What was that?"};
+    /**
+     * 4.4.8: true when a transcript is just his own last reply heard back through the mic: it came within 5 s of his voice
+     * ending and nearly all of its words are words he just said.
+     */
+    private boolean isOwnEcho(String heard) {
+        if (System.currentTimeMillis() - lastReplyEnd > 5000) return false;
+        return echoOf(heard, lastReplyText);
+    }
 
-    private static boolean englishPhone() { return "en".equals(Locale.getDefault().getLanguage()); }
+    static boolean echoOf(String heard, String reply) {
+        if (heard == null || reply == null || reply.isEmpty()) return false;
+        String[] hw = heard.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}' ]", " ").trim().split("\\s+");
+        if (hw.length == 0 || hw[0].isEmpty() || hw.length > 25) return false;
+        java.util.Set<String> rw = new java.util.HashSet<>(java.util.Arrays.asList(
+                reply.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}' ]", " ").trim().split("\\s+")));
+        int in = 0;
+        for (String w : hw) if (rw.contains(w)) in++;
+        return in >= Math.max(1, Math.ceil(hw.length * 0.8));
+    }
 
     private static int words(String t) { String s = t == null ? "" : t.trim(); return s.isEmpty() ? 0 : s.split("\\s+").length; }
 
@@ -1220,7 +1361,7 @@ final class LiveConversation {
 
     /**
      * Takes the next complete sentence off the front of buf, or null. The very first piece may end at a comma once it's
-     * long enough, so she starts talking sooner.
+     * long enough, so he starts talking sooner.
      */
     static String nextSentence(StringBuilder buf, boolean first) {
         int n = buf.length();
@@ -1254,7 +1395,7 @@ final class LiveConversation {
 
     private final java.util.ArrayDeque<AiPart> aiParts = new java.util.ArrayDeque<>();
     private final ExecutorService ttsFetch = Executors.newSingleThreadExecutor();
-    private volatile boolean streamOpen, aiPlaying;
+    private volatile boolean streamOpen, aiPlaying, sourcesReached;
     private int partsPending;
     private volatile int partOffset, partLen;
 
@@ -1264,8 +1405,11 @@ final class LiveConversation {
         stopSpeaking();
         currentReply = "";
         spokenChars = 0;
+        capNoted = false;
+        sourcesReached = false;
         streamOpen = true;
         replying = true;
+        earOff();
         touch();
         face.setMood(FaceView.SPEAKING);
         face.setTalking(true);
@@ -1274,8 +1418,16 @@ final class LiveConversation {
     /** Main thread: speaks one sentence of a streamed reply, queued after the ones before it. */
     private void speakPart(int gen, String said) {
         if (gen != generation.get() || !streamOpen) return;
-        String text = ChatLinks.speakable(said);   // 4.3.1: links stay in chat; never read URLs aloud
-        if (text == null || text.isEmpty()) return;
+        if (said != null && said.trim().startsWith("Sources:")) sourcesReached = true;
+        if (sourcesReached) return;   // 4.4.8: the sources list is for the screen
+        String clean = spokenText(said);   // 4.3.1: links stay in chat; never read URLs aloud (4.4.8: nor markdown)
+        if (clean == null || clean.isEmpty()) return;
+        // 4.4.8: a spoken turn says about SPOKEN_CAP_CHARS, then points to the full answer in chat.
+        int cap = spokenCap;
+        boolean over = cap > 0 && currentReply.length() >= cap;
+        if (over && capNoted) return;
+        if (over) capNoted = true;
+        String text = over ? FULL_IN_CHAT : clean;
         if (!ttsReady && aiVoice.isEmpty() && voiceTap == null) { main.postDelayed(() -> speakPart(gen, text), 200); return; }
         int offset = currentReply.isEmpty() ? 0 : currentReply.length() + 1;
         currentReply = currentReply.isEmpty() ? text : currentReply + " " + text;
@@ -1302,7 +1454,16 @@ final class LiveConversation {
         if (!ttsReady) { main.postDelayed(() -> speakPhonePart(text, offset), 200); return; }
         Bundle p = new Bundle();
         p.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, vol());
-        tts.speak(text, TextToSpeech.QUEUE_ADD, p, PART + offset);
+        // 4.4.8: a part longer than the engine's limit (a long paragraph with no sentence break) is spoken in pieces.
+        java.util.List<String> pieces = chunks(text, ttsChunkMax());
+        partsPending += pieces.size() - 1;
+        int off = offset;
+        for (String piece : pieces) {
+            int r = TextToSpeech.ERROR;
+            try { r = tts.speak(piece, TextToSpeech.QUEUE_ADD, p, PART + off); } catch (Exception ignored) { }
+            if (r != TextToSpeech.SUCCESS) main.post(this::partDone);   // never wait forever for a piece the engine refused
+            off += piece.length();
+        }
     }
 
     /** Main thread: plays the next natural-voice sentence once it's ready (each is fetched while the one before plays). */
@@ -1360,7 +1521,7 @@ final class LiveConversation {
         if (partsPending <= 0 && aiParts.isEmpty() && !aiPlaying && replying) replyFinished();
     }
 
-    /** 3.9: stops her talking right now (glasses button, call screen). */
+    /** 3.9: stops him talking right now (glasses button, call screen). */
     void hush() {
         main.post(() -> {
             generation.incrementAndGet();
@@ -1396,8 +1557,17 @@ final class LiveConversation {
 
     // ---- Turn-taking with Android's recognizer (no AI key) ----
 
+    /** 4.4.8: the phone recognizer starts only after his voice and its echo have died away. */
+    private void listenAfterEcho() {
+        main.removeCallbacks(listenRunnable);
+        main.postDelayed(listenRunnable, echoTailMs() + 300);
+    }
+
+    private final Runnable listenRunnable = this::listenOnce;
+
     private void listenOnce() {
         if (!running || replying) return;
+        if (speaking()) { listenAfterEcho(); return; }   // 4.4.8: never listen while he speaks (a "mm-hm", a filler)
         if (!SpeechRecognizer.isRecognitionAvailable(ctx)) { ui.status("Speech recognition isn't available"); return; }
         if (recognizer == null) {
             recognizer = SpeechRecognizer.createSpeechRecognizer(ctx);
@@ -1440,9 +1610,16 @@ final class LiveConversation {
                 @Override public void onEvent(int t, Bundle b) {}
                 @Override public void onResults(Bundle b) {
                     ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                    if (r == null || r.isEmpty()) { listenOnce(); return; }
-                    String heard = r.get(0);
+                    // 4.4.8: empty, garbled or his-own-voice results are ignored silently and listening goes on.
+                    String heard = r == null || r.isEmpty() || r.get(0) == null ? "" : r.get(0).trim();
+                    if (heard.isEmpty() || garbled(heard) || isOwnEcho(heard)) {
+                        if (!heard.isEmpty()) MicDoctor.log("Phone recognizer result dropped (unclear or his own voice)");
+                        if (running && !replying) main.postDelayed(LiveConversation.this::listenOnce, 300);
+                        return;
+                    }
                     recognizerErrors = 0;
+                    typedNow = false;
+                    spokenCap = SPOKEN_CAP_CHARS;
                     ui.heard(heard, "phone recognizer");
                     softReply = false;
                     touch();

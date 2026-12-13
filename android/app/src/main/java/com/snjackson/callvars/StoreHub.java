@@ -31,7 +31,7 @@ import java.util.concurrent.Executors;
 /**
  * 4.0 Autonomous e-commerce store agent: the screens (store hub, products, orders, messages, research, marketing, finances,
  * inventory and suppliers, connections, approvals, report, action log, settings, Open my store), its voice guidance and the
- * AI tools that let her run the store from a conversation.
+ * AI tools that let him run the store from a conversation.
  */
 final class StoreHub {
     static final int REQ_IMAGE = 7401;
@@ -1067,7 +1067,7 @@ final class StoreHub {
         guide.start();
     }
 
-    /** Spoken commands from the call (work without an AI key). Her reply, or null. */
+    /** Spoken commands from the call (work without an AI key). His reply, or null. */
     String intercept(String h) {
         if (h.matches(".*\\b(read|what'?s|tell me)\\b.*\\b(today'?s|daily|store) report\\b.*")) return spokenReport(StoreCycle.latest(a));
         if (h.matches(".*\\bhow do i get my\\b.*\\bkey(s)?\\b.*")) return StorePlatforms.keyHelp(h);
@@ -1122,7 +1122,7 @@ final class StoreHub {
                 Tools.props("app", Tools.str("App name or role")), "app"));
     }
 
-    /** Runs a store tool; null when the name isn't ours. Called on her tool thread. */
+    /** Runs a store tool; null when the name isn't ours. Called on his tool thread. */
     String run(String name, JSONObject in) throws Exception {
         if (!name.startsWith("store_")) return null;
         StoreConnector s = store();

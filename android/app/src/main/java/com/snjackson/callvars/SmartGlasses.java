@@ -37,22 +37,22 @@ import static com.snjackson.callvars.Tools.str;
  */
 final class SmartGlasses {
     static final String HELP = "Smart glasses (AIXcore glasses, like the gs-98 / ECHO094 kind).\n\n"
-            + "What works: the glasses are a Bluetooth headset, so with Glasses mode on she hears you through their microphone "
-            + "and talks in your ears on calls, says \"Glasses connected\" when they connect, and the touchpad's tap goes to her "
+            + "What works: the glasses are a Bluetooth headset, so with Glasses mode on he hears you through their microphone "
+            + "and talks in your ears on calls, says \"Glasses connected\" when they connect, and the touchpad's tap goes to him "
             + "(talk, \"what am I looking at\", or stop talking; you choose). Photos and videos you take with the glasses reach "
-            + "her after AIXcore copies them to the phone.\n\n"
+            + "him after AIXcore copies them to the phone.\n\n"
             + "What doesn't: these glasses don't give other apps a live video feed, and there's no remote shutter for other "
-            + "apps, so she can't see live or take a picture by herself. You press the button on the glasses (one press is a "
+            + "apps, so he can't see live or take a picture by himself. You press the button on the glasses (one press is a "
             + "photo, two presses a video).\n\n"
-            + "How photos get to her: AIXcore pulls them off the glasses over the glasses' own Wi-Fi (the phone joins the "
+            + "How photos get to him: AIXcore pulls them off the glasses over the glasses' own Wi-Fi (the phone joins the "
             + "glasses' hotspot for a moment while it syncs). Open AIXcore and sync, then either:\n"
-            + "1. Share: in AIXcore's album, open a photo or video, tap Share, and pick Call_Vars AI14. She describes it and you "
+            + "1. Share: in AIXcore's album, open a photo or video, tap Share, and pick Call_Vars AI14. He describes it and you "
             + "can ask about it. Several at once work too.\n"
             + "2. Pick glasses photos: if AIXcore saves them to the phone's gallery, tap Pick glasses photos (Smart glasses page) "
-            + "and choose one or more in Android's photo picker. She only sees the ones you pick; the app has no access to the "
+            + "and choose one or more in Android's photo picker. He only sees the ones you pick; the app has no access to the "
             + "rest of your photos.\n\n"
             + "Buttons: Android sends the touchpad to the app that played sound last. If a tap plays your music instead, say "
-            + "something to her first or pause the music app. During a real phone call the tap answers or ends the call as usual.\n\n"
+            + "something to him first or pause the music app. During a real phone call the tap answers or ends the call as usual.\n\n"
             + "Costs: each look is one AI vision call on your AI key.";
 
     /** 4.4.3: request code for the system photo picker (Pick glasses photos). */
@@ -135,7 +135,7 @@ final class SmartGlasses {
 
     void settingsSection(LinearLayout form) {
         Ui.header(form, "Smart glasses");
-        Ui.note(form, Glasses.statusLine(a) + " Glasses as her ears and voice, the touchpad as her button, and photos from "
+        Ui.note(form, Glasses.statusLine(a) + " Glasses as his ears and voice, the touchpad as his button, and photos from "
                 + "AIXcore. Live video isn't available from these glasses.");
         form.addView(Ui.buttonRow(a,
                 Ui.pill(a, "Smart glasses", 0xFF2D7FF9, v -> page()),
@@ -151,7 +151,7 @@ final class SmartGlasses {
 
         Ui.header(form, "Glasses");
         Switch mode = toggle(form, "Glasses mode", Glasses.on(a));
-        Ui.note(form, "On: she uses your glasses for calls and hears the touchpad. Off: the media buttons are left alone.");
+        Ui.note(form, "On: he uses your glasses for calls and hears the touchpad. Off: the media buttons are left alone.");
         TextView chosen = Ui.note(form, "My glasses: " + (Glasses.name(a).isEmpty() ? "not chosen" : Glasses.name(a)));
         form.addView(Ui.buttonRow(a,
                 Ui.pill(a, "Choose my glasses", 0xFF2D7FF9, v -> choose(() -> {
@@ -167,8 +167,8 @@ final class SmartGlasses {
             state.postDelayed(() -> state.setText(Glasses.statusLine(a)), 400);
         });
 
-        Ui.header(form, "Her ears and voice");
-        Switch route = toggle(form, "Calls with her use the glasses when they're connected", prefs.getBoolean("glasses_route", true));
+        Ui.header(form, "His ears and voice");
+        Switch route = toggle(form, "Calls with him use the glasses when they're connected", prefs.getBoolean("glasses_route", true));
         route.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("glasses_route", on).apply());
         Switch mic = toggle(form, "Always listening hears me through the glasses' microphone", prefs.getBoolean("glasses_mic_wake", false));
         Ui.note(form, "Android 12 or newer. While it listens this keeps the glasses in headset (call) mode, so music sounds flatter "
@@ -191,7 +191,7 @@ final class SmartGlasses {
 
         Ui.header(form, "Photos and videos from the glasses");
         Ui.note(form, "Share from AIXcore's album to Call_Vars AI14 any time, or tap Pick glasses photos and choose up to "
-                + MAX_PICK + " in Android's photo picker. She only sees what you pick (one AI vision call per look).");
+                + MAX_PICK + " in Android's photo picker. He only sees what you pick (one AI vision call per look).");
         form.addView(Ui.buttonRow(a, Ui.pill(a, "Pick glasses photos", 0xFF2D7FF9, v -> pickPhotos())));
 
         Ui.header(form, "Help");
@@ -210,7 +210,7 @@ final class SmartGlasses {
         });
     }
 
-    /** Picker results (Features.onActivityResult). Copies the picks into the app, then she looks at them together. */
+    /** Picker results (Features.onActivityResult). Copies the picks into the app, then he looks at them together. */
     boolean onResult(int req, int res, android.content.Intent data) {
         if (req != REQ_PICK) return false;
         if (res != Activity.RESULT_OK || data == null) return true;

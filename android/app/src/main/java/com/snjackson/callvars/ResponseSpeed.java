@@ -14,9 +14,9 @@ import android.widget.TextView;
 import java.util.Locale;
 
 /**
- * 3.9 Response speed: how quickly she answers on calls (and after the wake word). Presets Fast / Balanced / Thorough set
- * the silence wait, how long her spoken replies are and which model answers; the user can then fine-tune the silence wait,
- * streaming (speak the first sentence while the rest is still coming), interrupting her by talking, and speaking speed.
+ * 3.9 Response speed: how quickly he answers on calls (and after the wake word). Presets Fast / Balanced / Thorough set
+ * the silence wait, how long his spoken replies are and which model answers; the user can then fine-tune the silence wait,
+ * streaming (speak the first sentence while the rest is still coming), interrupting him by talking, and speaking speed.
  * Values live in the app settings and are mirrored in static fields so the audio loop can read them every frame.
  */
 final class ResponseSpeed {
@@ -86,7 +86,7 @@ final class ResponseSpeed {
     static int defaultSentences(String preset) {
         switch (preset) {
             case FAST: return 2;
-            case THOROUGH: return 0;   // no limit beyond her usual short turns
+            case THOROUGH: return 0;   // no limit beyond his usual short turns
             default: return 3;
         }
     }
@@ -119,7 +119,7 @@ final class ResponseSpeed {
         return ai.model;
     }
 
-    /** Added to her instructions on each conversation turn. */
+    /** Added to his instructions on each conversation turn. */
     static String promptNote() {
         int n = maxSentences;
         if (n <= 0) return " Spoken replies can run longer when the question needs it, but stay conversational.";
@@ -135,8 +135,8 @@ final class ResponseSpeed {
     static void section(Activity a, LinearLayout form, SharedPreferences p, Runnable onChange) {
         load(p);
         Ui.header(form, "Response speed");
-        Ui.note(form, "How quickly she answers on calls and after the wake word. Fast waits less after you stop talking, keeps "
-                + "replies to two sentences and uses a smaller, quicker model. Thorough waits longer and lets her say more.");
+        Ui.note(form, "How quickly he answers on calls and after the wake word. Fast waits less after you stop talking, keeps "
+                + "replies to two sentences and uses a smaller, quicker model. Thorough waits longer and lets him say more.");
         TextView now = Ui.note(form, "");
         Button fast = Ui.pill(a, "Fast", 0xFF34C759), bal = Ui.pill(a, "Balanced", 0xFF2D7FF9), thor = Ui.pill(a, "Thorough", 0xFF8E5CF6);
         form.addView(Ui.buttonRow(a, fast, bal, thor));
@@ -153,10 +153,10 @@ final class ResponseSpeed {
         rateBar.setMax(15);   // 0.5x to 2.0x
         form.addView(rateBar);
 
-        Switch streamSw = toggle(form, "Start talking at her first sentence (don't wait for the whole reply)", stream);
-        Switch bargeSw = toggle(form, "Interrupt her by talking (she stops when you speak)", bargeIn);
-        Ui.note(form, "With interrupting off, she finishes what she's saying and ignores the microphone until she's done. "
-                + "On the loudspeaker, interrupting takes a clearly louder voice so her own voice can't cut her off; with a "
+        Switch streamSw = toggle(form, "Start talking at his first sentence (don't wait for the whole reply)", stream);
+        Switch bargeSw = toggle(form, "Interrupt him by talking (he stops when you speak)", bargeIn);
+        Ui.note(form, "With interrupting off, he finishes what he's saying and ignores the microphone until he's done. "
+                + "On the loudspeaker, interrupting takes a clearly louder voice so his own voice can't cut him off; with a "
                 + "headset it works at a normal volume.");   // 4.4.4
 
         Runnable[] show = new Runnable[1];

@@ -34,7 +34,7 @@ import static com.snjackson.callvars.Tools.str;
  */
 final class Listening {
     static final int REQ_ASSISTANT = 7701;
-    /** A call started by the wake word ends after this long with nobody talking, then she waits for the phrase again. */
+    /** A call started by the wake word ends after this long with nobody talking, then he waits for the phrase again. */
     static final long WAKE_IDLE_MS = 30000;
     static final String PREF_STAY = "stay_in_call";
 
@@ -59,12 +59,12 @@ final class Listening {
 
     Runnable settingsSection(LinearLayout form) {
         Ui.header(form, "Always listening");
-        Ui.note(form, "Say the wake phrase any time and she answers, like Alexa. Off until you turn it on (you'll see what it does "
+        Ui.note(form, "Say the wake phrase any time and he answers, like Alexa. Off until you turn it on (you'll see what it does "
                 + "and agree first). Listening for the phrase happens on the phone with a free offline model (about 40 MB, downloaded "
-                + "once); nothing leaves the phone until she wakes up. It runs as a microphone foreground service with a notification "
+                + "once); nothing leaves the phone until he wakes up. It runs as a microphone foreground service with a notification "
                 + "(Mute and Stop) the whole time.");
         Ui.note(form, "Battery: keeping the microphone open uses some battery all day. Mute from the notification when you "
-                + "don't need her, or turn this off.");
+                + "don't need him, or turn this off.");
         Switch always = toggle(form, "Always listening", ListenService.enabled(a));
         EditText phrase = Ui.field(form, "Wake phrase", WakeWord.phrase(prefs), false);
         always.setOnCheckedChangeListener((b, on) -> {
@@ -77,20 +77,20 @@ final class Listening {
         Switch stay = toggle(form, "Stay in the conversation (no hang-up after a quiet spell; say \u201Cbye\u201D or tap End)",
                 prefs.getBoolean(PREF_STAY, true));
         stay.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean(PREF_STAY, on).apply());
-        Ui.note(form, "Samsung phones close background apps to save battery. To keep her listening all day, set battery "
+        Ui.note(form, "Samsung phones close background apps to save battery. To keep him listening all day, set battery "
                 + "use for Call_Vars AI14 to Unrestricted.");
-        form.addView(Ui.buttonRow(a, Ui.pill(a, "Keep her running in the background", 0xFF2D7FF9, v -> keepRunning())));
+        form.addView(Ui.buttonRow(a, Ui.pill(a, "Keep him running in the background", 0xFF2D7FF9, v -> keepRunning())));
 
         Ui.header(form, "Whispers");
         Ui.note(form, "Whisper boost raises quiet speech up to 30 dB on the phone, filters rumble and keeps silence quiet, so "
-                + "she can hear a whisper, including a whispered wake phrase. Whisper back makes her answer softly when you whisper.");
+                + "he can hear a whisper, including a whispered wake phrase. Whisper back makes him answer softly when you whisper.");
         Switch wb = toggle(form, "Whisper boost", Whisper.on(a));
         wb.setOnCheckedChangeListener((b, on) -> { Whisper.set(a, Whisper.PREF, on); ListenService.refresh(a); });
         Switch back = toggle(form, "Whisper back", Whisper.back(a));
         back.setOnCheckedChangeListener((b, on) -> Whisper.set(a, Whisper.PREF_BACK, on));
 
         Ui.header(form, "Voice lock");
-        Ui.note(form, "Teach her your voice and she only answers you, even with a TV or other people talking. Say \u201Conly "
+        Ui.note(form, "Teach him your voice and he only answers you, even with a TV or other people talking. Say \u201Conly "
                 + "listen to me\u201D or \u201Clisten to everyone\u201D to switch, and \u201Cadd a new voice\u201D for someone "
                 + "else. Voice prints stay on this phone and are never in backups.");
         TextView who = Ui.note(form, "");
@@ -112,7 +112,7 @@ final class Listening {
             ListenService.refresh(a);
         });
         form.addView(Ui.buttonRow(a,
-                Ui.pill(a, "Teach her my voice", 0xFF2D7FF9, v -> teach(VoiceLock.users(a).isEmpty() ? "Me" : VoiceLock.active(a), showWho)),
+                Ui.pill(a, "Teach him my voice", 0xFF2D7FF9, v -> teach(VoiceLock.users(a).isEmpty() ? "Me" : VoiceLock.active(a), showWho)),
                 Ui.pill(a, "Add a new voice", 0xFF34C759, v -> teach("", showWho))));
         form.addView(Ui.buttonRow(a, Ui.pill(a, "Choose the active voice", 0xFF8E8E93, v -> chooseVoice(showWho))));
         TextView strict = Ui.note(form, "");
@@ -130,12 +130,12 @@ final class Listening {
         form.addView(sens);
 
         Ui.header(form, "Apps and assistant");
-        Ui.note(form, "Say \u201Ctell AIXCore ...\u201D or \u201Copen Yo Yo\u201D: she finds apps by name, close spellings "
-                + "included, and asks before sending. Save a shortcut for any name she should map to a certain app. Make her "
-                + "your phone's digital assistant so holding Home (or the assistant gesture) opens her.");
+        Ui.note(form, "Say \u201Ctell AIXCore ...\u201D or \u201Copen Yo Yo\u201D: he finds apps by name, close spellings "
+                + "included, and asks before sending. Save a shortcut for any name he should map to a certain app. Make him "
+                + "your phone's digital assistant so holding Home (or the assistant gesture) opens him.");
         form.addView(Ui.buttonRow(a,
                 Ui.pill(a, "App shortcuts", 0xFF2D7FF9, v -> apps.shortcutsDialog()),
-                Ui.pill(a, isAssistant() ? "She's your assistant" : "Make her my assistant", 0xFF34C759, v -> requestAssistant())));
+                Ui.pill(a, isAssistant() ? "He's your assistant" : "Make him my assistant", 0xFF34C759, v -> requestAssistant())));
 
         return () -> {
             String p = phrase.getText().toString().trim();
@@ -160,8 +160,8 @@ final class Listening {
         if (ListenService.enabled(a) || prefs.getBoolean("offered_always_42", false)) return;
         prefs.edit().putBoolean("offered_always_42", true).apply();
         new AlertDialog.Builder(a).setTitle("Always listening?")
-                .setMessage("Say \u201C" + WakeWord.phrase(prefs) + "\u201D any time, even whispered, and she answers. "
-                        + "A notification with Mute and Stop stays up while she listens. You can turn it off in Settings.")
+                .setMessage("Say \u201C" + WakeWord.phrase(prefs) + "\u201D any time, even whispered, and he answers. "
+                        + "A notification with Mute and Stop stays up while he listens. You can turn it off in Settings.")
                 .setPositiveButton("Turn on", (d, w) -> {
                     Switch dummy = new Switch(a);
                     dummy.setChecked(true);
@@ -194,11 +194,11 @@ final class Listening {
                 + "\u2022 Listening for the wake phrase happens on this phone with an offline speech model. That audio is not saved and "
                 + "does not leave the phone.\n"
                 + "\u2022 After you say the wake phrase, what you say next is sent to the AI service you chose in Settings (OpenAI or "
-                + "Google Gemini, with your own key) so she can understand and answer, the same as a call.\n\n"
+                + "Google Gemini, with your own key) so he can understand and answer, the same as a call.\n\n"
                 + "How it runs: as a microphone foreground service. A notification stays on the whole time it listens, with Mute and "
                 + "Stop buttons" + (background ? ". After a restart it only asks you to tap to resume." : ".") + "\n\n"
                 + "How to stop: tap Stop in the notification, turn it off in Settings > " + (background ? "Always listening" : "Microphone and diagnostics")
-                + ", or tell her \u201Cturn off always listening\u201D.\n\n"
+                + ", or tell him \u201Cturn off always listening\u201D.\n\n"
                 + "It uses some battery while it listens.";
         TextView t = new TextView(a);
         t.setText(msg);
@@ -248,14 +248,14 @@ final class Listening {
     private void teach(String name, Runnable done) {
         PermissionCenter.ensure(a, new String[]{Manifest.permission.RECORD_AUDIO},
                 () -> VoiceLock.enroll(a, name, () -> { if (done != null) done.run(); ListenService.refresh(a); }),
-                () -> Toast.makeText(a, "Teaching her your voice needs the microphone", Toast.LENGTH_LONG).show());
+                () -> Toast.makeText(a, "Teaching him your voice needs the microphone", Toast.LENGTH_LONG).show());
     }
 
     private void chooseVoice(Runnable after) {
         List<String> users = VoiceLock.users(a);
-        if (users.isEmpty()) { Toast.makeText(a, "Teach her a voice first", Toast.LENGTH_SHORT).show(); return; }
+        if (users.isEmpty()) { Toast.makeText(a, "Teach him a voice first", Toast.LENGTH_SHORT).show(); return; }
         String[] items = users.toArray(new String[0]);
-        new AlertDialog.Builder(a).setTitle("Who should she listen to?")
+        new AlertDialog.Builder(a).setTitle("Who should he listen to?")
                 .setItems(items, (d, w) -> { VoiceLock.setActive(a, items[w]); after.run(); ListenService.refresh(a); })
                 .setNeutralButton("Remove a voice", (d, w) -> new AlertDialog.Builder(a).setTitle("Remove which voice?")
                         .setItems(items, (d2, w2) -> { VoiceLock.remove(a, items[w2]); after.run(); ListenService.refresh(a); }).show())
@@ -274,10 +274,10 @@ final class Listening {
         }
     }
 
-    /** Asks Android to make her the digital assistant (RoleManager), or opens the Default apps setting where it can't. */
+    /** Asks Android to make him the digital assistant (RoleManager), or opens the Default apps setting where it can't. */
     void requestAssistant() {
         a.runOnUiThread(() -> {
-            if (isAssistant()) { Toast.makeText(a, "She's already your digital assistant", Toast.LENGTH_SHORT).show(); return; }
+            if (isAssistant()) { Toast.makeText(a, "He's already your digital assistant", Toast.LENGTH_SHORT).show(); return; }
             if (Build.VERSION.SDK_INT >= 29) {
                 try {
                     RoleManager rm = a.getSystemService(RoleManager.class);
@@ -305,7 +305,7 @@ final class Listening {
     boolean onResult(int request, int result, Intent data) {
         if (request != REQ_ASSISTANT) return false;
         if (!isAssistant()) openAssistantSettings();
-        else Toast.makeText(a, "She's your digital assistant now. Hold Home to call her.", Toast.LENGTH_LONG).show();
+        else Toast.makeText(a, "He's your digital assistant now. Hold Home to call him.", Toast.LENGTH_LONG).show();
         return true;
     }
 
@@ -314,7 +314,7 @@ final class Listening {
     private static final Pattern USE_VOICE = Pattern.compile(
             "^(?:switch|change) (?:the )?(?:voice|user) to (.+)$|^(?:use|switch to) (.+?)(?:'s| s)? voice$|^listen (?:only )?to (.+?) now$");
 
-    /** Returns her reply when this was a voice-lock command, else null. */
+    /** Returns his reply when this was a voice-lock command, else null. */
     String intercept(String heard) {
         String h = heard == null ? "" : heard.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9' ]", " ").replaceAll("\\s+", " ").trim();
         if (h.isEmpty() || h.split(" ").length > 9) return null;
@@ -378,7 +378,7 @@ final class Listening {
         t.put(fn("always_listening", "Always listening (wake phrase, like Alexa): status, mute, unmute, off, or on (opens Settings so the "
                         + "user turns it on and grants the microphone themselves).",
                 props("action", str("status, mute, unmute, off or on")), "action"));
-        t.put(fn("set_default_assistant", "Ask Android to make this app the phone's default digital assistant (so holding Home opens her). "
+        t.put(fn("set_default_assistant", "Ask Android to make this app the phone's default digital assistant (so holding Home opens him). "
                         + "Ask first, then call with confirmed=true; Android shows its own confirmation.",
                 props("confirmed", bool("True only after the user said yes")), "confirmed"));
     }
@@ -391,7 +391,7 @@ final class Listening {
             case "always_listening": return alwaysListening(args.optString("action", "status"));
             case "set_default_assistant":
                 if (!args.optBoolean("confirmed", false)) return "Not asked yet. Ask the user, then call again with confirmed=true.";
-                if (isAssistant()) return "She's already the phone's digital assistant.";
+                if (isAssistant()) return "He's already the phone's digital assistant.";
                 requestAssistant();
                 return "Android is showing the choice; the user picks this app as the digital assistant.";
             default: return null;

@@ -25,7 +25,7 @@ import java.util.Locale;
  * microphone source and which recognizer worked. On a call it borrows the call's own microphone instead of fighting it.
  * 4.4.2: the audio is level-fixed exactly like a call turn; the screen shows the recognizer, the rate / length / peak
  * sent and any error text; when a source gives sound but no words, the next source gets a second try, and the one
- * that got words goes first from then on. "Play what she heard" plays exactly what was sent.
+ * that got words goes first from then on. "Play what he heard" plays exactly what was sent.
  */
 final class MicTest {
     private MicTest() {}
@@ -44,9 +44,9 @@ final class MicTest {
         TextView result = Ui.label(a, "", 14, 0xFF111111);
         result.setTextIsSelectable(true);
         f.addView(result);
-        // 4.4.2: plays the exact audio last sent to a recognizer (after level fixing), so you hear what she heard.
+        // 4.4.2: plays the exact audio last sent to a recognizer (after level fixing), so you hear what he heard.
         Button play = new Button(a);
-        play.setText("\u25B6 Play what she heard");
+        play.setText("\u25B6 Play what he heard");
         play.setAllCaps(false);
         play.setOnClickListener(v -> playLast(a, live, result));
         f.addView(play, new LinearLayout.LayoutParams(-2, -2));
@@ -240,12 +240,12 @@ final class MicTest {
                 if (WakeWord.asksCanYouHear(text)) out.append("\nShe'd answer: \u201C").append(LiveConversation.HEAR_YOU).append("\u201D\n");
             } else {
                 out.append("\nNo recognizer wrote anything down.").append(pk < -55 ? " The recording is nearly silent: the mic isn't picking you up." : "")
-                        .append(" Tap Play what she heard to listen to exactly what was sent.\n");
+                        .append(" Tap Play what he heard to listen to exactly what was sent.\n");
             }
             MicDoctor.log(String.format(Locale.US, "Mic test: %s, loudest %.0f dBFS, sent peak %.0f dBFS, recognizer %s, %s", sourceName, pk,
                     h.peakDb, h.recognizer.isEmpty() ? "none" : h.recognizer, text == null ? "no words" : "got words"));
             String msg = out.toString().trim();
-            main.post(() -> { result.setText(msg); now.setText("Playing back what she heard\u2026"); bar.setProgress(0); });
+            main.post(() -> { result.setText(msg); now.setText("Playing back what he heard\u2026"); bar.setProgress(0); });
             if (inCall) live.holdEarFor(h.pcm.length * 1000L / h.rate + 600);
             playBack(h.pcm, h.rate);
             main.post(() -> now.setText(""));
@@ -265,8 +265,8 @@ final class MicTest {
             return;
         }
         String line = h.line();
-        if (into != null) into.append("\n\nPlaying what she heard: " + line);
-        else Toast.makeText(a, "Playing what she heard: " + line, Toast.LENGTH_LONG).show();
+        if (into != null) into.append("\n\nPlaying what he heard: " + line);
+        else Toast.makeText(a, "Playing what he heard: " + line, Toast.LENGTH_LONG).show();
         if (live != null && live.inCall()) live.holdEarFor(h.pcm.length * 1000L / h.rate + 600);   // the call mustn't hear it as you
         new Thread(() -> playBack(h.pcm, h.rate), "play-heard").start();
     }

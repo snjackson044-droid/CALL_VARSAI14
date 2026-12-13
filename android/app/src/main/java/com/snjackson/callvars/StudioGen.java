@@ -145,8 +145,9 @@ final class StudioGen {
         CountDownLatch ready = new CountDownLatch(1), done = new CountDownLatch(1);
         TextToSpeech[] t = new TextToSpeech[1];
         boolean[] ok = {false};
-        t[0] = new TextToSpeech(a.getApplicationContext(), s -> { ok[0] = s == TextToSpeech.SUCCESS; ready.countDown(); });
+        t[0] = AppVoice.create(a.getApplicationContext(), s -> { ok[0] = s == TextToSpeech.SUCCESS; ready.countDown(); });
         if (!ready.await(10, TimeUnit.SECONDS) || !ok[0]) throw new Exception("Text-to-speech isn't available on this phone.");
+        AppVoice.apply(a, t[0]);   // 4.4.8: voiceovers in his one male voice
         t[0].setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
             @Override public void onStart(String id) {}
             @Override public void onDone(String id) { done.countDown(); }

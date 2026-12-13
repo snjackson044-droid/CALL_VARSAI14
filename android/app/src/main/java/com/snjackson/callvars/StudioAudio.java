@@ -10,7 +10,7 @@ import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
-/** 4.4 Live Studio: small PCM helpers (decode her AI-voice mp3, read the phone voice's WAV, resample, mix). */
+/** 4.4 Live Studio: small PCM helpers (decode his AI-voice mp3, read the phone voice's WAV, resample, mix). */
 final class StudioAudio {
     private StudioAudio() {}
 

@@ -36,7 +36,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * (Mute and Stop). It listens on the phone for the wake phrase (default "Hey Call Vars") with the free offline Vosk
  * model, grammar-limited to the phrase, falling back to Android's speech recognizer when the model can't load. When
  * it hears the phrase (from the enrolled voice, when voice lock is on) it hands over to the normal live conversation
- * and goes back to waiting after she's quiet.
+ * and goes back to waiting after he's quiet.
  *
  * The same service keeps the microphone available while another app is in front, which is what lets Game coach keep
  * hearing the user mid-game: features "hold" it (coach, live call, voice enrollment) and the wake word pauses while a
@@ -266,7 +266,7 @@ public final class ListenService extends Service {
                 boolean done = rec.acceptWaveForm(buf, n);
                 String res = done ? rec.getResult() : rec.getPartialResult();
                 if (firedAt > 0) {
-                    // 4.4.1: the phrase was heard; listen ~1.6 s more for "can you hear me" so she can answer it at once.
+                    // 4.4.1: the phrase was heard; listen ~1.6 s more for "can you hear me" so he can answer it at once.
                     if (WakeWord.isHearMe(res, phrase)) { hearMe = true; break; }
                     if (System.currentTimeMillis() - firedAt > 1600) break;
                     continue;
@@ -380,7 +380,7 @@ public final class ListenService extends Service {
             Intent open = new Intent(this, MainActivity.class).putExtra(EXTRA_WAKE, true)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             try { startActivity(open); } catch (Exception ignored) { }   // Android may not allow it from the background
-            postTap(this, "I'm listening. Tap to talk to " + prefs(this).getString("name", "Emma") + ".", EXTRA_WAKE);
+            postTap(this, "I'm listening. Tap to talk to " + prefs(this).getString("name", AppVoice.DEFAULT_NAME) + ".", EXTRA_WAKE);
             waitingForTap = true;
             main.postDelayed(() -> { waitingForTap = false; update(); }, 15000);
         }
@@ -416,7 +416,7 @@ public final class ListenService extends Service {
         PendingIntent mute = PendingIntent.getService(this, 2, new Intent(this, ListenService.class).setAction(ACTION_MUTE), imm);
         Notification.Builder b = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                .setContentTitle(prefs(this).getString("name", "Emma") + " · Always listening")
+                .setContentTitle(prefs(this).getString("name", AppVoice.DEFAULT_NAME) + " · Always listening")
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setOngoing(true)
@@ -450,7 +450,7 @@ public final class ListenService extends Service {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             Notification n = new Notification.Builder(c, CHANNEL_ALERT)
                     .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                    .setContentTitle(prefs(c).getString("name", "Emma"))
+                    .setContentTitle(prefs(c).getString("name", AppVoice.DEFAULT_NAME))
                     .setContentText(text)
                     .setAutoCancel(true)
                     .setContentIntent(pi)
@@ -465,7 +465,7 @@ public final class ListenService extends Service {
         Intent open = new Intent(c, MainActivity.class).putExtra(EXTRA_WAKE, true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         try { c.startActivity(open); } catch (Exception ignored) { }
-        postTap(c, "Tap to talk to " + prefs(c).getString("name", "Emma") + ".", EXTRA_WAKE);
+        postTap(c, "Tap to talk to " + prefs(c).getString("name", AppVoice.DEFAULT_NAME) + ".", EXTRA_WAKE);
     }
 
     static void clearTap(Context c) {

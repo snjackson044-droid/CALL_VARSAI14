@@ -19,7 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * HD projection: her live face on an external display with the Presentation API (HDMI, USB-C, Miracast), using the
+ * HD projection: his live face on an external display with the Presentation API (HDMI, USB-C, Miracast), using the
  * display's highest mode (1080p and up when it supports it). Wireless displays are found through androidx.mediarouter
  * live-video routes; Chromecast goes through Android's own screen cast.
  */
@@ -86,7 +86,7 @@ final class Projection {
     private void systemCast() {
         try {
             a.startActivity(new Intent("android.settings.CAST_SETTINGS"));
-            Toast.makeText(a, "Pick your Chromecast or TV. Your whole screen, her face included, shows there.", Toast.LENGTH_LONG).show();
+            Toast.makeText(a, "Pick your Chromecast or TV. Your whole screen, his face included, shows there.", Toast.LENGTH_LONG).show();
         } catch (Exception e) {
             try {
                 a.startActivity(new Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS));

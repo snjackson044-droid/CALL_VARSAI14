@@ -105,7 +105,7 @@ final class BluetoothAudio {
     @SuppressWarnings("deprecation")
     static boolean applyPreferred(Context c, SharedPreferences prefs) {
         AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
-        // 3.9: with Glasses mode on and the chosen glasses connected, calls with her use the glasses.
+        // 3.9: with Glasses mode on and the chosen glasses connected, calls with his use the glasses.
         if (Glasses.routeCalls(c)) {
             if (Build.VERSION.SDK_INT >= 31) { if (Glasses.routeToGlasses(c)) return true; }
             else if (Glasses.connected(c) && am.isBluetoothScoAvailableOffCall()) {

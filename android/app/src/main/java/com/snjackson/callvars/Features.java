@@ -32,32 +32,32 @@ final class Features {
         void showCode(String filename, String language, String code);
         /** Shows (text != null) or removes a red status bar with a Stop button; key identifies the mode. */
         void banner(String key, String text, Runnable stop);
-        /** She says something on her own (hazard, tip). */
+        /** He says something on his own (hazard, tip). */
         void announce(String text, boolean urgent);
         /** Pauses or resumes the corner selfie camera (the back camera modes need the camera). */
         void setSelfCamera(boolean on);
-        /** Her face right now, for VR and external displays. */
+        /** His face right now, for VR and external displays. */
         Bitmap faceFrame(int w, int h);
         String captionNow();
-        /** 4.4.3: Report her last reply (Google Play AI-content policy). */
+        /** 4.4.3: Report his last reply (Google Play AI-content policy). */
         void reportLastReply();
         void openSettings();
         void recordFace();
         /** After an import: reload everything from disk. */
         void reload();
-        /** 3.9 glasses button: start a conversation, or stop her if she's talking. */
+        /** 3.9 glasses button: start a conversation, or stop him if he's talking. */
         boolean talkNow();
-        /** 3.9: stop her talking now. */
+        /** 3.9: stop him talking now. */
         void hush();
-        /** 4.0 History: put a past conversation back on screen and in her memory. */
+        /** 4.0 History: put a past conversation back on screen and in his memory. */
         void resumeConversation(long id, String title, java.util.List<String[]> lines);
-        /** 3.9: attach pictures (data: URLs) and ask her about them; she answers out loud. */
+        /** 3.9: attach pictures (data: URLs) and ask him about them; he answers out loud. */
         void askAbout(java.util.List<String> dataUrls, String text);
         /** 4.3.1: post a link card (title + picture) into the chat. */
         void postLink(String url, String title);
-        /** 4.4: she is talking right now (Live Studio waits for her to finish; the tracker doesn't transcribe her). */
+        /** 4.4: he is talking right now (Live Studio waits for him to finish; the tracker doesn't transcribe him). */
         boolean herSpeaking();
-        /** 4.4: a call with her is running. */
+        /** 4.4: a call with him is running. */
         boolean callRunning();
         /** 4.4: end the call (the conversation tracker needs the microphone). */
         void stopCall();
@@ -99,9 +99,9 @@ final class Features {
     final Machines machines;
     /** 4.3: Offline mode (on-device brain, offline speech, queued web tasks). */
     final Offline offline;
-    /** 4.3.1: web search / page reading, the in-app browser she can drive, link cards, Investigate. */
+    /** 4.3.1: web search / page reading, the in-app browser he can drive, link cards, Investigate. */
     final WebHub web;
-    /** 4.4: reads links he types in chat before she answers ("open that link" opens the newest). */
+    /** 4.4: reads links he types in chat before he answers ("open that link" opens the newest). */
     final LinkReader links;
     /** 4.4: Live Studio (co-host / solo livestreaming over RTMP, scenes, overlays, viewer prompts). */
     final LiveStudio liveStudio;
@@ -182,14 +182,14 @@ final class Features {
                 "AI provider (OpenAI / Gemini)",
                 "\uD83C\uDF10 Browser",
                 "\uD83D\uDD0E Investigate (public-source research)",
-                (liveStudio.isLive() ? "\uD83D\uDD34 Live Studio (LIVE now)" : "\uD83D\uDD34 Live Studio (stream with her)"),
+                (liveStudio.isLive() ? "\uD83D\uDD34 Live Studio (LIVE now)" : "\uD83D\uDD34 Live Studio (stream with him)"),
                 (tracker.running() ? "\uD83D\uDCDD Conversation tracker (listening)" : "\uD83D\uDCDD Conversation tracker (sit in)"),
                 "\u2691 Report AI output or a problem",
                 "Help (spoken)",
         };
         new AlertDialog.Builder(a).setTitle("More").setItems(items, (d, w) -> {
             switch (w) {
-                case 0: if (screen.running() && !coach.running()) screen.stop(); else screen.start("Sharing your screen with her", null, null); break;
+                case 0: if (screen.running() && !coach.running()) screen.stop(); else screen.start("Sharing your screen with him", null, null); break;
                 case 1: coach.menu(); break;
                 case 2: hazard.toggle(); break;
                 case 3: vr.start(); break;
@@ -212,7 +212,7 @@ final class Features {
                 case 20: web.investigate.page(); break;
                 case 21: liveStudio.page(); break;
                 case 22: if (tracker.running()) tracker.page(); else tracker.start(); break;
-                case 23: new AlertDialog.Builder(a).setTitle("Report").setItems(new String[]{"Report her last reply", "Report a problem with the app", "My reports"},
+                case 23: new AlertDialog.Builder(a).setTitle("Report").setItems(new String[]{"Report his last reply", "Report a problem with the app", "My reports"},
                         (d2, w2) -> { if (w2 == 0) host.reportLastReply(); else if (w2 == 1) AiReport.problem(a); else AiReport.showLog(a); }).show(); break;
                 default: guide.speakHelp(VoiceGuide.HELP_OVERVIEW);
             }
@@ -225,7 +225,7 @@ final class Features {
         Runnable saveListening = listening.settingsSection(form);
         Runnable saveWeb = web.settingsSection(form);
         Ui.header(form, "Live Studio and conversation tracker (4.4)");
-        Ui.note(form, "Live Studio streams you and her (or her alone) to TikTok, Instagram, Facebook, X, YouTube, Twitch, Kick or any RTMP "
+        Ui.note(form, "Live Studio streams you and him (or him alone) to TikTok, Instagram, Facebook, X, YouTube, Twitch, Kick or any RTMP "
                 + "server with your stream keys, takes viewers' questions, and records to the phone. The conversation tracker sits in on a "
                 + "real conversation, keeps notes and fact-checks claims with sources (get everyone's consent first).");
         form.addView(Ui.buttonRow(a, Ui.pill(a, "Live Studio", 0xFFFF3B30, v -> liveStudio.page()),
@@ -249,18 +249,18 @@ final class Features {
         AiReport.settingsSection(a, form);   // 4.4.3: Reports log and Report a problem (About)
 
         Ui.header(form, "Backup");
-        Ui.note(form, "Her workspace, memory, face and settings in one .zip. Tokens, passwords and keys are never included.");
+        Ui.note(form, "His workspace, memory, face and settings in one .zip. Tokens, passwords and keys are never included.");
         form.addView(Ui.buttonRow(a,
                 Ui.pill(a, "Export / import", 0xFF2D7FF9, v -> backup.menu()),
                 Ui.pill(a, "Source code .zip", 0xFF8E8E93, v -> backup.openSourceZip())));
 
         Ui.header(form, "Remote machines (SSH)");
-        Ui.note(form, "Your own computers. She shows every command and runs it only when you tap Run.");
+        Ui.note(form, "Your own computers. He shows every command and runs it only when you tap Run.");
         form.addView(Ui.buttonRow(a, Ui.pill(a, "Remote machines", 0xFF2D7FF9, v -> remote.manage())));
 
         Ui.header(form, "AI video & music (Replicate)");
         Ui.note(form, "Songs, short videos and music videos on your own Replicate account (replicate.com/account/api-tokens). "
-                + "She asks before every generation because each one uses your Replicate credits. The token is stored encrypted.");
+                + "He asks before every generation because each one uses your Replicate credits. The token is stored encrypted.");
         EditText token = Ui.field(form, "Replicate API token", SecureStore.replicateToken(a), true);
         EditText music = Ui.field(form, "Music model", prefs.getString("replicate_music_model", MediaGen.DEFAULT_MUSIC), false);
         EditText video = Ui.field(form, "Video model", prefs.getString("replicate_video_model", MediaGen.DEFAULT_VIDEO), false);
@@ -429,7 +429,7 @@ final class Features {
             switch (m) {
                 case "screen_share":
                     if (stop) { if (screen.running()) screen.stop(); }
-                    else screen.start("Sharing your screen with her", null, null);
+                    else screen.start("Sharing your screen with him", null, null);
                     break;
                 case "game_coach": if (stop) coach.stop(); else coach.menu(); break;
                 case "watch_surroundings": if (stop) hazard.stop(); else if (!hazard.running()) hazard.toggle(); break;
@@ -456,7 +456,7 @@ final class Features {
         return stop ? "Stopped " + m + "." : "Started " + m + "; the phone shows a screen for the user to confirm or choose.";
     }
 
-    /** 3.9: spoken commands handled on the phone first (work without an AI key). Her reply, or null. */
+    /** 3.9: spoken commands handled on the phone first (work without an AI key). His reply, or null. */
     String intercept(String heard) {
         String h = heard == null ? "" : heard.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9 ]", " ").replaceAll("\\s+", " ").trim();
         if (h.split(" ").length <= 8 && h.matches(".*\\b(show|open|see|pull up|bring up)\\b.*\\bwyze\\b.*")) {
@@ -489,7 +489,7 @@ final class Features {
         return true;
     }
 
-    /** Added to her instructions every turn. */
+    /** Added to his instructions every turn. */
     String promptNote() {
         StringBuilder sb = new StringBuilder(" Newer abilities: see the user's screen when they share it, coach games, warn about dangers "
                 + "around them, VR and TV modes, run commands on their own machines over SSH, make songs and videos with their Replicate "

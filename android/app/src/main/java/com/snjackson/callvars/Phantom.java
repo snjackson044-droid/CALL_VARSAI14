@@ -5,7 +5,7 @@ import java.util.Locale;
 /**
  * 4.2.2: catches "phantom" transcripts. Speech-to-text models, Whisper especially, write out words that were
  * never said when they're handed noise or near-silence ("Thank you.", "Thanks for watching!", "you").
- * Before 4.2.2 she answered those as if you'd spoken. Now a turn is dropped when the audio was quiet and the
+ * Before 4.2.2 he answered those as if you'd spoken. Now a turn is dropped when the audio was quiet and the
  * text is one of the model's known noise phrases, or when the text is only filler.
  */
 final class Phantom {

@@ -26,7 +26,7 @@ import java.util.Map;
  * installed. Visibility comes from the manifest's &lt;queries&gt; (launcher apps only), never QUERY_ALL_PACKAGES.
  */
 final class AppConnector {
-    /** Common apps by spoken name, so she can find them on Play when they aren't installed. */
+    /** Common apps by spoken name, so he can find them on Play when they aren't installed. */
     private static final Map<String, String> KNOWN = new HashMap<>();
     static {
         KNOWN.put("capcut", "com.lemon.lvoverseas");
@@ -153,7 +153,7 @@ final class AppConnector {
         android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(a).setTitle("App shortcuts")
                 .setPositiveButton("Add shortcut", (d, w) -> addShortcut())
                 .setNegativeButton("Close", null);
-        if (rows.isEmpty()) b.setMessage("Say a name, she opens the app you pick. For example \u201CYo Yo\u201D or \u201CAIXCore\u201D \u2192 the app on your phone.");
+        if (rows.isEmpty()) b.setMessage("Say a name, he opens the app you pick. For example \u201CYo Yo\u201D or \u201CAIXCore\u201D \u2192 the app on your phone.");
         else b.setItems(rows.toArray(new String[0]), (d, w) -> {
             setAlias(keys.get(w), null);
             shortcutsDialog();

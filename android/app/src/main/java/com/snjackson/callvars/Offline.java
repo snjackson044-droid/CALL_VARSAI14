@@ -40,9 +40,9 @@ import static com.snjackson.callvars.Tools.str;
 /**
  * 4.3 Offline mode. A small language model runs on the phone with MediaPipe LLM Inference (downloaded once over
  * Wi-Fi, or imported as a .task file), calls are written down offline with the Vosk speech model the wake word already
- * uses (or the phone's recognizer with "prefer offline"), and she speaks with the phone voice. Auto switches to it when
+ * uses (or the phone's recognizer with "prefer offline"), and he speaks with the phone voice. Auto switches to it when
  * there's no internet. Anything that needs the web (email, GitHub, weather, search, pictures...) waits in a queue and
- * runs, with her telling the user, as soon as the phone is back online.
+ * runs, with his telling the user, as soon as the phone is back online.
  */
 final class Offline {
     static final String BLOCKED = "Offline mode is on, so I can't use the online AI for that right now. "
@@ -198,7 +198,7 @@ final class Offline {
 
     /** Builds the prompt in the model's own chat format. past = {role, text}, oldest first. */
     String prompt(String system, List<String[]> past, String user) {
-        String sys = "You are " + prefs.getString("name", "Emma") + ", a friendly voice assistant running fully offline on the "
+        String sys = "You are " + prefs.getString("name", AppVoice.DEFAULT_NAME) + ", a friendly voice assistant running fully offline on the "
                 + "user's phone, with no internet. Answer in one to three short spoken sentences, plain words, no lists or markdown. "
                 + "If something needs the internet or an account (email, GitHub, weather, search, news, pictures), say it's saved "
                 + "for when you're back online. Never make up facts you aren't sure of; say you're not sure.";
@@ -571,7 +571,7 @@ final class Offline {
                     if (!online()) { q.setText("Still offline. They'll run when the internet is back.\n\n" + queueText()); return; }
                     if (!host.ai().onlineConfigured()) { q.setText("Add an AI key in Settings first."); return; }
                     flush();
-                    q.setText("Running them now; she'll tell you how each one went.");
+                    q.setText("Running them now; he'll tell you how each one went.");
                 }),
                 Ui.pill(a, "Clear", 0xFFFF3B30, v -> { clearQueue(); q.setText(queueText()); })));
 

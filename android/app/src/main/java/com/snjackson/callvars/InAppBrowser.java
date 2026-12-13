@@ -35,9 +35,9 @@ import java.util.regex.Pattern;
 
 /**
  * 4.3.1: the in-app browser. A full-screen WebView with an address bar, back / forward / reload, Open in Chrome and Share.
- * Cookies persist, so the user can sign in to sites themselves. She drives it through injected JavaScript that numbers
+ * Cookies persist, so the user can sign in to sites themselves. He drives it through injected JavaScript that numbers
  * every link, button and input on the page. Anything that looks like buying, paying, sending, posting, deleting,
- * subscribing or confirming asks the user on screen first, and she never types into password or card fields.
+ * subscribing or confirming asks the user on screen first, and he never types into password or card fields.
  */
 final class InAppBrowser {
     private final Activity a;
@@ -238,7 +238,7 @@ final class InAppBrowser {
         a.startActivity(Intent.createChooser(i, "Share link"));
     }
 
-    // ---------- Driving the page (called from her tool thread) ----------
+    // ---------- Driving the page (called from his tool thread) ----------
 
     /** Tags interactive elements with data-cv-id and returns the page as JSON. */
     private static final String READ_JS = "(function(){"
@@ -360,7 +360,7 @@ final class InAppBrowser {
         String what = (d.optString("label") + " " + (d.optBoolean("submit") ? d.optString("formAction") + " " + d.optString("formText") : "")
                 + " " + d.optString("href")).trim();
         if (RISKY.matcher(what).find()) {
-            boolean yes = askUser("Let her click this?", "She wants to click \"" + Ui.clip(d.optString("label"), 80).replace("\n[truncated]", "…")
+            boolean yes = askUser("Let him click this?", "He wants to click \"" + Ui.clip(d.optString("label"), 80).replace("\n[truncated]", "…")
                     + "\" on " + host() + ".\n\nThis looks like it could buy, pay, send, post, delete, subscribe or confirm something.", "Yes, click it");
             if (!yes) return "The user said no (or didn't answer), so I did not click it. Don't try again unless they ask.";
         }
@@ -392,7 +392,7 @@ final class InAppBrowser {
         if (submit) {
             String what = d.optString("label") + " " + d.optString("formAction") + " " + d.optString("formText");
             if (RISKY.matcher(what).find()) {
-                boolean yes = askUser("Let her submit this?", "She wants to type \"" + Ui.clip(text, 80).replace("\n[truncated]", "…")
+                boolean yes = askUser("Let him submit this?", "He wants to type \"" + Ui.clip(text, 80).replace("\n[truncated]", "…")
                         + "\" and submit the form on " + host() + ". This form looks like it could buy, pay, send, post, delete or confirm something.", "Yes, submit");
                 if (!yes) return "The user said no, so I did not submit. Don't try again unless they ask.";
             }

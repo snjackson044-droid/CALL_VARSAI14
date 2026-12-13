@@ -352,7 +352,7 @@ final class Machines {
             ScrollView sv = new ScrollView(a);
             sv.addView(t);
             new AlertDialog.Builder(a).setTitle(title).setView(sv).setPositiveButton("OK", null)
-                    .setNeutralButton("Ask her about it", (d, w) -> host.askAbout(new java.util.ArrayList<>(),
+                    .setNeutralButton("Ask him about it", (d, w) -> host.askAbout(new java.util.ArrayList<>(),
                             "Explain these readings from my machine \"" + title + "\" in plain words, and flag anything that looks wrong:\n" + text))
                     .show();
         });

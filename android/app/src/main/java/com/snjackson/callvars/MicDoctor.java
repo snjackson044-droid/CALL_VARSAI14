@@ -128,7 +128,7 @@ final class MicDoctor {
                 int sid = rec.getAudioSessionId();
                 if (source == MediaRecorder.AudioSource.VOICE_COMMUNICATION) VoiceLock.effects(sid, live.effects, true, true, true);
                 // 4.4.4: during a call, the echo canceler goes on whichever source opened (4.4.2 did it for Main mic only), so on
-                // the loudspeaker less of her voice comes back as "him" on any fallback source. Noise suppression and gain
+                // the loudspeaker less of his voice comes back as "him" on any fallback source. Noise suppression and gain
                 // stay on Voice call only: Samsung's versions mangle speech on the raw sources (see above).
                 else if (callActive) VoiceLock.effects(sid, live.effects, false, true, false);
                 rec.startRecording();

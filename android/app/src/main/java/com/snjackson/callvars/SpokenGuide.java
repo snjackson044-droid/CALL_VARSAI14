@@ -57,9 +57,9 @@ final class SpokenGuide {
     /** One spoken line (voice prompts like "2 approvals are waiting"), no dialog. */
     static void say(Activity a, String text) {
         if (shared == null) {
-            shared = new TextToSpeech(a.getApplicationContext(), s -> {
+            shared = AppVoice.create(a.getApplicationContext(), s -> {
                 sharedReady = s == TextToSpeech.SUCCESS;
-                if (sharedReady) { shared.setSpeechRate(rate()); shared.speak(text, TextToSpeech.QUEUE_FLUSH, null, "say"); }
+                if (sharedReady) { AppVoice.apply(a, shared); shared.setSpeechRate(rate()); shared.speak(text, TextToSpeech.QUEUE_FLUSH, null, "say"); }
             });
         } else if (sharedReady) { shared.setSpeechRate(rate()); shared.speak(text, TextToSpeech.QUEUE_FLUSH, null, "say"); }
     }
@@ -73,9 +73,9 @@ final class SpokenGuide {
         active = true;
         ListenService.hold(a, "spokenguide", true);   // 4.4.1: the wake word lets go of the mic while the guide listens
         index = 0;
-        tts = new TextToSpeech(a, s -> {
+        tts = AppVoice.create(a, s -> {
             if (s != TextToSpeech.SUCCESS) { a.runOnUiThread(this::show); return; }
-            tts.setLanguage(Locale.getDefault());
+            AppVoice.apply(a, tts);   // 4.4.8: his one male voice
             tts.setSpeechRate(rate());
             tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                 @Override public void onStart(String id) {}

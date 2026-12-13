@@ -24,7 +24,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Remote: the user's own machines over SSH. Hosts and credentials live in encrypted storage. She can run a
+ * Remote: the user's own machines over SSH. Hosts and credentials live in encrypted storage. He can run a
  * command only after the user sees the exact command and host on screen and taps Run, every single time.
  */
 final class RemoteAccess {
@@ -156,7 +156,7 @@ final class RemoteAccess {
     void manage() {
         Dialog[] d = new Dialog[1];
         LinearLayout form = Ui.page(a, "Remote machines", d);
-        Ui.note(form, "Your own computers and servers she can reach over SSH. Passwords and keys are stored encrypted on this "
+        Ui.note(form, "Your own computers and servers he can reach over SSH. Passwords and keys are stored encrypted on this "
                 + "phone and never included in backups. Every command is shown to you first and runs only when you tap Run.");
         LinearLayout list = new LinearLayout(a);
         list.setOrientation(LinearLayout.VERTICAL);

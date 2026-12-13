@@ -26,11 +26,11 @@ import java.util.Map;
 final class PermissionCenter {
     /** Name, what it's for, then the Android permissions. Shown as switches in Settings. */
     static final String[][] GROUPS = {
-            {"Microphone", "To hear you on calls, voice setup, Always listening (wake phrase) and Teach her my voice", Manifest.permission.RECORD_AUDIO},
+            {"Microphone", "To hear you on calls, voice setup, Always listening (wake phrase) and Teach him my voice", Manifest.permission.RECORD_AUDIO},
             {"Camera", "Your picture-in-picture, face clips, Watch my surroundings, Game coach (console)", Manifest.permission.CAMERA},
             {"Location", "Weather where you are (approximate location only)", Manifest.permission.ACCESS_COARSE_LOCATION},
             {"Calendar", "Read and add events", Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR},
-            {"Notifications", "Let her alert you, camera alerts and the AI watch notice, the screen-sharing and Always listening notices, and Tap to resume listening", "android.permission.POST_NOTIFICATIONS"},
+            {"Notifications", "Let him alert you, camera alerts and the AI watch notice, the screen-sharing and Always listening notices, and Tap to resume listening", "android.permission.POST_NOTIFICATIONS"},
             {"Nearby devices (Bluetooth)", "List your paired headsets and smart glasses and route call audio to one", "android.permission.BLUETOOTH_CONNECT"},
     };
 
@@ -44,7 +44,7 @@ final class PermissionCenter {
         WHY.put(Manifest.permission.MODIFY_AUDIO_SETTINGS, "Call audio: speaker, earpiece, Bluetooth and smart glasses routing");
         WHY.put(Manifest.permission.VIBRATE, "Vibrate on hazard alerts");
         WHY.put("android.permission.FOREGROUND_SERVICE", "Keep screen sharing and Always listening running while you use other apps");
-        WHY.put("android.permission.FOREGROUND_SERVICE_MICROPHONE", "Always listening and Game coach: hear you while another app is in front (notification with Stop); while it runs, your glasses' buttons also reach her");
+        WHY.put("android.permission.FOREGROUND_SERVICE_MICROPHONE", "Always listening and Game coach: hear you while another app is in front (notification with Stop); while it runs, your glasses' buttons also reach him");
         WHY.put("android.permission.RECEIVE_BOOT_COMPLETED", "Bring Always listening back after a restart, only if you turned it on");
         WHY.put("android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION", "Screen sharing (asks for your consent every time)");
         WHY.put("android.permission.BLUETOOTH", "Bluetooth headsets (Android 11 and older)");
@@ -119,7 +119,7 @@ final class PermissionCenter {
         Dialog[] d = new Dialog[1];
         LinearLayout form = Ui.page(a, "Permissions", d);
         Ui.note(form, "Each permission is asked for only the first time a feature needs it. Screen sharing asks for your consent "
-                + "every time it starts. Anything she does for you on other devices, other apps, or the network asks you first.");
+                + "every time it starts. Anything he does for you on other devices, other apps, or the network asks you first.");
         LinearLayout rows = new LinearLayout(a);
         rows.setOrientation(LinearLayout.VERTICAL);
         form.addView(rows);

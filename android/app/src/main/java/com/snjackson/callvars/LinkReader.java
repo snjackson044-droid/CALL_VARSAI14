@@ -17,12 +17,12 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 4.4 "open links he puts in chat": when a typed message has links, she reads them before answering.
+ * 4.4 "open links he puts in chat": when a typed message has links, he reads them before answering.
  *  - Web pages: the page text (same reader as read_page).
  *  - YouTube: title and channel (oEmbed), description, and the transcript when YouTube offers public captions; otherwise
- *    she says she can only see the title and description.
+ *    he says he can only see the title and description.
  *  - TikTok / Vimeo / other video pages: oEmbed title/caption + page description (no transcript).
- *  - Pictures: downloaded and given to the AI as an image, so she can actually look at it.
+ *  - Pictures: downloaded and given to the AI as an image, so he can actually look at it.
  * He can then say "open that link" to see it in the in-app browser.
  */
 final class LinkReader {
@@ -52,7 +52,7 @@ final class LinkReader {
         return out;
     }
 
-    /** Reads the links in a typed message (background), attaches what it found to her next turn, then runs then on the UI thread. */
+    /** Reads the links in a typed message (background), attaches what it found to his next turn, then runs then on the UI thread. */
     void readThen(String message, Runnable then) {
         List<String> links = urls(message);
         if (links.isEmpty()) { then.run(); return; }
@@ -231,7 +231,7 @@ final class LinkReader {
         return "LINK: " + url + "\nA picture (" + b.getWidth() + "x" + b.getHeight() + "), attached so you can look at it.\n";
     }
 
-    /** "open that link" / "open the link": the newest link from his messages in the in-app browser. Her reply, or null. */
+    /** "open that link" / "open the link": the newest link from his messages in the in-app browser. His reply, or null. */
     String intercept(String h, java.util.function.Consumer<String> opener) {
         if (!h.matches(".*\\b(open|show|pull up|bring up)\\b.*\\b(that|the|this|my|last|first|second) (link|page|video|site|website|url)\\b.*")) return null;
         List<String> l = lastLinks;

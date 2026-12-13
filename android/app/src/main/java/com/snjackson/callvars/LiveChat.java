@@ -30,7 +30,7 @@ import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 
 /**
- * 4.4 Live Studio: reading viewers' comments so she can take prompts from them.
+ * 4.4 Live Studio: reading viewers' comments so he can take prompts from them.
  *
  *  - Twitch: anonymous, read-only IRC (irc.chat.twitch.tv, TLS port 6697, a "justinfan" guest nick; no account or key).
  *  - YouTube: the YouTube Data API v3 with the user's own API key and the live video's id/link (public streams).
@@ -276,7 +276,7 @@ final class LiveChat {
             w.loadUrl(url == null || url.isEmpty() ? defaultChatPage(windowPlatform) : url);
             d.show();
             main.postDelayed(keepWatching, 4000);
-            listener.onChatStatus("Chat window open. Sign in and open your live comments; new comments flow to her (best effort).");
+            listener.onChatStatus("Chat window open. Sign in and open your live comments; new comments flow to him (best effort).");
         });
     }
 

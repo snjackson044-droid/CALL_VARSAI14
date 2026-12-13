@@ -140,7 +140,7 @@ final class FixIt {
         form.addView(Ui.buttonRow(a,
                 Ui.pill(a, "Read it to me", 0xFF2D7FF9, v -> { if (!lastSummary.isEmpty()) host.announce(lastSummary, false); }),
                 Ui.pill(a, (walking ? "Stop walkthrough" : "Live walkthrough"), 0xFFFF9500, v -> { if (walking) stopWalk(); else confirmWalk(); })));
-        Ui.note(form, "Live walkthrough: point the back camera at the job and she talks you through it, one step at a time.");
+        Ui.note(form, "Live walkthrough: point the back camera at the job and he talks you through it, one step at a time.");
         refreshState();
         if (!lastReport.isEmpty()) showLinks();
     }

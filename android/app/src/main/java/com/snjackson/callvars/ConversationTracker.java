@@ -33,10 +33,10 @@ import static com.snjackson.callvars.Tools.props;
 import static com.snjackson.callvars.Tools.str;
 
 /**
- * 4.4 Conversation tracker ("sit in" mode). She listens to an in-person or speakerphone conversation (with a visible
+ * 4.4 Conversation tracker ("sit in" mode). He listens to an in-person or speakerphone conversation (with a visible
  * Listening indicator and a consent reminder), writes it down in chunks, keeps running notes (topics, claims, decisions,
- * action items, open questions), and checks factual claims against the web with sources. She stays quiet and posts to the
- * notes panel unless he calls on her ("Call Vars, what do you think?") or turns on Speak up, in which case she chimes in
+ * action items, open questions), and checks factual claims against the web with sources. He stays quiet and posts to the
+ * notes panel unless he calls on him ("Call Vars, what do you think?") or turns on Speak up, in which case he chimes in
  * only with a high-confidence, sourced correction or point. Each session is saved to History with a summary at the end.
  *
  * Works with OpenAI or Gemini (transcription through the same path calls use) and with Offline mode's speech model for the
@@ -69,7 +69,7 @@ final class ConversationTracker {
 
     private void toast(String s) { a.runOnUiThread(() -> Toast.makeText(a, s, Toast.LENGTH_LONG).show()); }
 
-    private String herName() { return host.prefs().getString("name", "Emma"); }
+    private String herName() { return host.prefs().getString("name", AppVoice.DEFAULT_NAME); }
 
     // ---------- start / stop ----------
 
@@ -77,7 +77,7 @@ final class ConversationTracker {
     void start() {
         if (running) { page(); return; }
         if (!host.ai().canTranscribe()) {
-            new AlertDialog.Builder(a).setTitle("Conversation tracker").setMessage("She needs an AI key (OpenAI or Gemini) or Offline mode's speech model to write down what's said.")
+            new AlertDialog.Builder(a).setTitle("Conversation tracker").setMessage("He needs an AI key (OpenAI or Gemini) or Offline mode's speech model to write down what's said.")
                     .setPositiveButton("OK", null).show();
             return;
         }
@@ -98,7 +98,7 @@ final class ConversationTracker {
             return;
         }
         new AlertDialog.Builder(a).setTitle("Sit in on a conversation?")
-                .setMessage("She'll listen through the microphone, write down what's said, keep notes and fact-check claims. A \"Listening\" "
+                .setMessage("He'll listen through the microphone, write down what's said, keep notes and fact-check claims. A \"Listening\" "
                         + "banner and notification stay on the whole time.\n\nPlease tell everyone in the conversation and get their OK first. "
                         + "Recording laws differ by state and country, and many require everyone's consent.\n\nShe stays quiet unless you say "
                         + "\"" + herName() + ", what do you think?\" (or \"Call Vars, ...\"), or you turn on Speak up.")
@@ -170,7 +170,7 @@ final class ConversationTracker {
                 }
                 int n = MicDoctor.read(rec, frame, 0, frame.length);   // 4.4.2: always 16 kHz mono
                 if (n <= 0) continue;
-                // While she's talking (called on / speak up), don't transcribe her own voice.
+                // While he's talking (called on / speak up), don't transcribe his own voice.
                 if (host.herSpeaking()) { quietMs = 0; continue; }
                 float lvl = StudioAudio.level(frame, n);
                 boolean voiced = lvl > 0.04f;
@@ -303,7 +303,7 @@ final class ConversationTracker {
         }
     }
 
-    /** He called on her: a short, well-founded answer out loud, with a source when she used one. */
+    /** He called on him: a short, well-founded answer out loud, with a source when he used one. */
     private void respond(String question, boolean aloud) {
         try {
             String raw = host.ai().complete("You are " + herName() + ", sitting in on a conversation the user asked you to listen to. You were just "
@@ -391,15 +391,15 @@ final class ConversationTracker {
         live = Ui.label(a, running ? "\uD83D\uDD34 Listening" : "Not listening", 15, 0xFFFF3B30);
         live.setPadding(0, Ui.dp(a, 12), 0, Ui.dp(a, 4));
         form.addView(live);
-        Ui.note(form, "Reminder: everyone in the conversation should know she's listening and agree. Recording laws differ by state.");
+        Ui.note(form, "Reminder: everyone in the conversation should know he's listening and agree. Recording laws differ by state.");
         Switch su = new Switch(a);
-        su.setText("Speak up (she chimes in only with a high-confidence, sourced correction)");
+        su.setText("Speak up (he chimes in only with a high-confidence, sourced correction)");
         su.setChecked(speakUp);
         su.setOnCheckedChangeListener((b, on) -> speakUp = on);
         form.addView(su);
         Button stopBtn = Ui.pill(a, running ? "Stop & summarize" : "Start listening", running ? 0xFFFF3B30 : 0xFF34C759, null);
         stopBtn.setOnClickListener(v -> { if (running) { stop(); stopBtn.setText("Stopped"); } else { if (dlg != null) dlg.dismiss(); start(); } });
-        form.addView(Ui.buttonRow(a, stopBtn, Ui.pill(a, "Ask her now", 0xFF2D7FF9, v -> work.execute(() -> respond("What do you think so far?", true)))));
+        form.addView(Ui.buttonRow(a, stopBtn, Ui.pill(a, "Ask him now", 0xFF2D7FF9, v -> work.execute(() -> respond("What do you think so far?", true)))));
         Ui.header(form, "Notes");
         notesView = Ui.label(a, notesText(), 14, 0xFF222222);
         notesView.setTextIsSelectable(true);
@@ -438,7 +438,7 @@ final class ConversationTracker {
     String run(String name, JSONObject in) {
         if (!"conversation_tracker".equals(name)) return null;
         switch (in.optString("action", "notes")) {
-            case "start": a.runOnUiThread(this::start); return "The phone shows a consent reminder; she starts listening when the user confirms.";
+            case "start": a.runOnUiThread(this::start); return "The phone shows a consent reminder; he starts listening when the user confirms.";
             case "stop": a.runOnUiThread(this::stop); return "Stopped; the summary is being saved to History.";
             case "speak_up": speakUp = in.optBoolean("value", true); return speakUp ? "Speak up is on." : "Speak up is off; notes only.";
             default: return running ? Ui.clip("NOTES\n" + notesText() + "\n\nFACT-CHECKS\n" + String.join("\n", snapshotChecks()), 8000) : "The tracker isn't running.";

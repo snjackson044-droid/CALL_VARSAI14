@@ -20,7 +20,7 @@ import java.util.zip.ZipInputStream;
 /**
  * The free, offline Vosk models: a small English speech model (wake word, ~40 MB) and the speaker model
  * (voice lock x-vectors, ~13 MB). They are data, not code: downloaded once into the app's own storage the first time
- * the user turns on Always listening or teaches her their voice, then loaded from disk. No key and no account.
+ * the user turns on Always listening or teaches his their voice, then loaded from disk. No key and no account.
  */
 final class VoskModels {
     static final String SPEECH_URL = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip";

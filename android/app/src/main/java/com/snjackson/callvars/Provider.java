@@ -8,9 +8,9 @@ import org.json.JSONObject;
 import java.util.Iterator;
 
 /**
- * 4.3: which AI service runs her brain. OpenAI (or any OpenAI-compatible service) or Google Gemini through its
- * OpenAI-compatible endpoint. On Gemini, chat, tools and pictures she looks at go to Gemini; calls are written down by
- * sending each turn's audio to Gemini as input_audio; she speaks with the phone's voice. Drawing pictures and the
+ * 4.3: which AI service runs his brain. OpenAI (or any OpenAI-compatible service) or Google Gemini through its
+ * OpenAI-compatible endpoint. On Gemini, chat, tools and pictures he looks at go to Gemini; calls are written down by
+ * sending each turn's audio to Gemini as input_audio; he speaks with the phone's voice. Drawing pictures and the
  * ChatGPT second opinion need an OpenAI key and say so politely when there isn't one.
  */
 final class Provider {
@@ -18,7 +18,7 @@ final class Provider {
     static final String GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
     static final String GEMINI_MODEL_DEFAULT = "gemini-2.5-flash";
     static final String GEMINI_STT_DEFAULT = "gemini-2.5-flash";
-    static final String NEEDS_OPENAI_IMAGES = "Drawing pictures uses OpenAI's image model, and her brain is on Gemini right now. "
+    static final String NEEDS_OPENAI_IMAGES = "Drawing pictures uses OpenAI's image model, and his brain is on Gemini right now. "
             + "To draw, add an OpenAI key in Settings (AI service), or switch the provider back to OpenAI.";
 
     private Provider() {}
