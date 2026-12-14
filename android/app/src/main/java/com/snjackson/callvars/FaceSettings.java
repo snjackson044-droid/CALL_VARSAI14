@@ -1,0 +1,124 @@
+package com.snjackson.callvars;
+
+import android.app.Activity;
+import android.content.SharedPreferences;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.Switch;
+import android.widget.TextView;
+
+/**
+ * 4.4.18 Settings card "Face & reactions": the animated face (on or off, which look, where it shows), the little sounds
+ * he makes while you talk (Off / Light / Normal), interrupting him on the loudspeaker, and getting his answer ready while
+ * you are still talking. Saves as you change it, like Reply speed. None of these change "Wait after you stop talking".
+ */
+final class FaceSettings {
+    private FaceSettings() { }
+
+    static final String[] LOOKS = {"Classic", "Warm", "Robot"};
+    static final String[] REACTION_LEVELS = {"Off", "Light", "Normal"};
+    static final int OFF = 0, LIGHT = 1, NORMAL = 2;
+
+    /** The animated face is on (Face screen, call bubble, stream option). */
+    static volatile boolean on = true;
+    static volatile int look = 0;
+    /** Show the face as a small bubble on the call screen during a conversation (wake word or Call). */
+    static volatile boolean inCalls = true;
+    /** Live Studio uses the animated face as his picture instead of the 3D character / your video. */
+    static volatile boolean onStream = false;
+    /** Little spoken reactions while you talk: OFF, LIGHT (default), NORMAL. */
+    static volatile int reactions = LIGHT;
+    /** Talking over him on the phone's loudspeaker turns him down and then stops him (headsets always can). */
+    static volatile boolean speakerBargeIn = false;
+    /** While you're still talking, write down what you said so far and get a short answer ready. */
+    static volatile boolean early = true;
+
+    static void load(SharedPreferences p) {
+        on = p.getBoolean("face2_on", true);
+        look = Math.max(0, Math.min(LOOKS.length - 1, p.getInt("face2_look", 0)));
+        inCalls = p.getBoolean("face2_in_calls", true);
+        onStream = p.getBoolean("face2_on_stream", false);
+        // The old on/off switch for "little reactions" (before 4.4.18) carries over: off stays off.
+        int def = p.getBoolean("backchannels", true) ? LIGHT : OFF;
+        reactions = Math.max(OFF, Math.min(NORMAL, p.getInt("face2_reactions", def)));
+        speakerBargeIn = p.getBoolean("face2_speaker_barge", false);
+        early = p.getBoolean("face2_early", true);
+    }
+
+    static void section(Activity a, LinearLayout form, SharedPreferences p, Runnable onChange) {
+        load(p);
+        Ui.header(form, "Face & reactions");
+        Ui.note(form, "An animated face that listens while you talk: it blinks, nods at your pauses, raises its eyebrows at a "
+                + "question, looks away while he thinks and moves its mouth with his voice. It's a drawn character, not a real "
+                + "person. It's a rough imitation of how people react, not human timing.");
+
+        Switch faceSw = toggle(form, "Show the animated face", on);
+        TextView lookNow = Ui.note(form, "");
+        Button[] lookBtns = new Button[LOOKS.length];
+        for (int i = 0; i < LOOKS.length; i++) lookBtns[i] = Ui.pill(a, LOOKS[i], i == 2 ? 0xFF5856D6 : i == 1 ? 0xFFFF9500 : 0xFF2D7FF9);
+        form.addView(Ui.buttonRow(a, lookBtns));
+        Switch callSw = toggle(form, "Small face on the call screen during a conversation", inCalls);
+        Switch streamSw = toggle(form, "Use the animated face as his picture in Live Studio", onStream);
+        form.addView(Ui.buttonRow(a, Ui.pill(a, "Open the Face screen", 0xFF34C759, v -> FaceScreen.openCurrent())));
+
+        TextView reactNow = Ui.note(form, "");
+        Button[] reactBtns = new Button[REACTION_LEVELS.length];
+        for (int i = 0; i < REACTION_LEVELS.length; i++) reactBtns[i] = Ui.pill(a, REACTION_LEVELS[i], i == 0 ? 0xFF8E8E93 : i == 1 ? 0xFF34C759 : 0xFF2D7FF9);
+        form.addView(Ui.buttonRow(a, reactBtns));
+        Ui.note(form, "Little sounds like \u201Cmm-hm\u201D or \u201Cright\u201D, said softly in his voice in a short pause while you're "
+                + "still talking. Light: now and then, at least 8 seconds apart. Normal: a bit more often, at least 6 seconds apart. "
+                + "Never while you're saying words, and not while you're live on a stream. They're made once and kept on the phone, "
+                + "and he never hears them as you talking.");
+
+        Switch bargeSw = toggle(form, "Let me interrupt him on the loudspeaker too", speakerBargeIn);
+        Ui.note(form, "With a headset he turns down and stops as soon as you start talking over him. On the loudspeaker his own "
+                + "voice can reach the mic, so this is off unless you turn it on: then he turns down first and stops if you keep "
+                + "talking. In a loud room he may stop by mistake. \u201CInterrupt him by talking\u201D under Response speed turns "
+                + "interrupting off everywhere.");
+
+        Switch earlySw = toggle(form, "Get his answer ready while I'm still talking", early);
+        Ui.note(form, "When you pause mid-sentence, he writes down what you've said so far and, for simple questions, gets a short "
+                + "answer ready. He still waits the full \u201CWait after you stop talking\u201D time before he says anything, and "
+                + "throws the draft away if you keep going. Uses a little more of your AI allowance.");
+
+        Runnable show = () -> {
+            lookNow.setText("Look: " + LOOKS[look] + (on ? "" : " (face is off)"));
+            reactNow.setText("Little reactions while you talk: " + REACTION_LEVELS[reactions]);
+        };
+        Runnable save = () -> {
+            p.edit().putBoolean("face2_on", faceSw.isChecked()).putBoolean("face2_in_calls", callSw.isChecked())
+                    .putBoolean("face2_on_stream", streamSw.isChecked()).putBoolean("face2_speaker_barge", bargeSw.isChecked())
+                    .putBoolean("face2_early", earlySw.isChecked()).apply();
+            load(p);
+            show.run();
+            if (onChange != null) onChange.run();
+        };
+        for (int i = 0; i < LOOKS.length; i++) {
+            int k = i;
+            lookBtns[i].setOnClickListener(v -> { p.edit().putInt("face2_look", k).apply(); save.run(); });
+        }
+        for (int i = 0; i < REACTION_LEVELS.length; i++) {
+            int k = i;
+            reactBtns[i].setOnClickListener(v -> {
+                p.edit().putInt("face2_reactions", k).putBoolean("backchannels", k != OFF).apply();
+                save.run();
+            });
+        }
+        faceSw.setOnCheckedChangeListener((b, c) -> save.run());
+        callSw.setOnCheckedChangeListener((b, c) -> save.run());
+        streamSw.setOnCheckedChangeListener((b, c) -> save.run());
+        bargeSw.setOnCheckedChangeListener((b, c) -> save.run());
+        earlySw.setOnCheckedChangeListener((b, c) -> save.run());
+        show.run();
+    }
+
+    private static Switch toggle(LinearLayout form, String label, boolean checked) {
+        Switch s = new Switch(form.getContext());
+        s.setText(label);
+        s.setTextSize(14);
+        s.setChecked(checked);
+        s.setPadding(0, Ui.dp(form.getContext(), 6), 0, Ui.dp(form.getContext(), 6));
+        form.addView(s);
+        return s;
+    }
+}

@@ -187,6 +187,7 @@ final class Features {
                 (liveStudio.isLive() ? "\uD83D\uDD34 Live Studio (LIVE now)" : "\uD83D\uDD34 Live Studio (stream with him)"),
                 (tracker.running() ? "\uD83D\uDCDD Conversation tracker (listening)" : "\uD83D\uDCDD Conversation tracker (sit in)"),
                 "\u2691 Report AI output or a problem",
+                "\uD83D\uDE42 Face screen (animated face)",
                 "Help (spoken)",
         };
         new AlertDialog.Builder(a).setTitle("More").setItems(items, (d, w) -> {
@@ -216,6 +217,7 @@ final class Features {
                 case 22: if (tracker.running()) tracker.page(); else tracker.start(); break;
                 case 23: new AlertDialog.Builder(a).setTitle("Report").setItems(new String[]{"Report his last reply", "Report a problem with the app", "My reports"},
                         (d2, w2) -> { if (w2 == 0) host.reportLastReply(); else if (w2 == 1) AiReport.problem(a); else AiReport.showLog(a); }).show(); break;
+                case 24: FaceScreen.openCurrent(); break;   // 4.4.18
                 default: guide.speakHelp(VoiceGuide.HELP_OVERVIEW);
             }
         }).show();

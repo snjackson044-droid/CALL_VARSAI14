@@ -78,7 +78,7 @@ final class LiveConversation {
     private float speechRate = 1.0f;
     private float volume = 1.0f;
     private volatile boolean softReply;   // 4.2: you whispered, so he answers softly
-    private float vol() { return softReply ? volume * 0.4f : volume; }
+    private float vol() { return (softReply ? volume * 0.4f : volume) * (ducked ? DUCK_VOL : 1f); }
     private boolean backchannels = true;
     /** Until this time, the mic is ignored so his own "mm-hm" isn't taken for you talking. */
     private volatile long echoUntil = 0;
@@ -220,6 +220,7 @@ final class LiveConversation {
                 tapPlaying = true;
                 main.post(this::audioOut);   // 4.4.15 timing
                 main.post(() -> ui.liveCaption(captionAt(Math.max(0, partOffset))));
+                FaceBus.pcmClip((short[]) r[0], (Integer) r[1]);   // 4.4.18 lip-sync
                 try { t.play((short[]) r[0], (Integer) r[1]); } catch (Exception ignored) { }
                 tapPlaying = false;
                 java.util.function.Consumer<String> heardHim = onStreamLine;
@@ -457,6 +458,7 @@ final class LiveConversation {
         ai.onSlowStep = what -> { ReplyTimer rt = timer; if (rt != null) fillerNow(rt.gen, "tools".equals(what) || "search".equals(what)); };
         ai.warmUp();          // 4.4.15
         prepareFillers();     // 4.4.15: "One sec." in his voice, made once and kept
+        faceCallStarted();    // 4.4.18: face + listening sounds
         RemoteBrain.refresh(ctx);   // 4.4.9: fresh brain file at the start of every call
         MicDoctor.callActive = true;   // Live Studio and the conversation tracker let go of their recorders
         cloudFails = 0;
@@ -502,6 +504,7 @@ final class LiveConversation {
         am.setSpeakerphoneOn(false);
         face.setTalking(false);
         face.setMood(FaceView.IDLE);
+        faceCallStopped();   // 4.4.18
         ui.status("Tap Call to start");
         Runnable r = onStopped;
         if (was && r != null) r.run();
@@ -513,6 +516,7 @@ final class LiveConversation {
         ttsFetch.shutdownNow();
         tapRender.shutdownNow();
         tapPlay.shutdownNow();
+        early.shutdown();   // 4.4.18
         if (tts != null) tts.shutdown();
     }
 
@@ -743,6 +747,7 @@ final class LiveConversation {
                         mp.prepare();
                         player = mp;
                         mp.start();
+                        FaceBus.watchPlayer(mp);   // 4.4.18 lip-sync
                         audioOut();
                         main.post(captionTick);
                     } catch (Exception e) {
@@ -956,6 +961,9 @@ final class LiveConversation {
         Whisper boost = new Whisper(Whisper.on(ctx));   // 4.2: hear whispers
         Whisper.tune(turns, Whisper.on(ctx));
         tuneBargeIn(turns, source);
+        turns.backchannelCooldownMs = 1 << 30;   // 4.4.18: ListenReactions decides listening sounds now
+        ListenReactions reactions = new ListenReactions(true);
+        early.reset();
         short[] frame = new short[320];
         long lastMeter = 0, audibleAt = System.currentTimeMillis(), lastRoute = 0;
         try {
@@ -1069,15 +1077,17 @@ final class LiveConversation {
                 turns.endOfTurnMs = ResponseSpeed.endpointMs();   // 3.9 Response speed (4.4.16: the user's 3-10 s wait, never shortened)
                 turns.maxUtteranceMs = 20000 + turns.endOfTurnMs;   // 4.4.16: a long wait's pauses don't eat the 20 s of speech
                 turns.shortGraceMs = ResponseSpeed.shortGraceMs();
-                if (!replying && (now < echoUntil || audible))
-                    java.util.Arrays.fill(frame, 0, n, (short) 0);   // his own little sounds, not you
+                if (!replying && (now < echoUntil || audible || (onLoudspeaker && Backchannels.ownAudio(now))))
+                    java.util.Arrays.fill(frame, 0, n, (short) 0);   // his own little sounds, not you (4.4.18: incl. "mm-hm")
                 // 4.4.8: never listen while he speaks on the loudspeaker: the mic heard his own answer (or its echo), the
                 // recognizer wrote down that or noise, and the AI answered it ("I didn't understand you"). Interrupting by
                 // voice now works only with a headset (no echo); on the loudspeaker tap the screen / glasses to stop him.
-                if (replying && (!ResponseSpeed.bargeIn || onLoudspeaker))
+                if (replying && (!ResponseSpeed.bargeIn || (onLoudspeaker && !FaceSettings.speakerBargeIn)))   // 4.4.18 opt-in
                     java.util.Arrays.fill(frame, 0, n, (short) 0);
                 int e = turns.feed(frame, n, replying, audible);   // 4.4.4: the echo estimate knows when he's actually audible
                 userTalkingNow = turns.userTalking();
+                reactions.feed(frame, n, turns, now, listenOut);   // 4.4.18: nods, eyebrows, listening sounds
+                early.feed(turns, !turnTaking && voiceTap == null);  // 4.4.18: get the answer ready during a pause
                 if (e == TurnTaker.NONE && idleTooLong()) { main.post(this::stop); break; }
                 switch (e) {
                     case TurnTaker.USER_STARTED:
@@ -1094,8 +1104,16 @@ final class LiveConversation {
                         worker.execute(() -> ai.markLastReplyCut(heard));
                         ui.liveCaption("");
                         main.post(() -> { face.setTalking(false); face.setMood(FaceView.LISTENING); face.nod(); });
+                        ducked = false;
+                        FaceBus.interrupted();   // 4.4.18: stops and looks at you
                         break;
                     }
+                    case TurnTaker.DUCK:     // 4.4.18: you may be talking over him: turn him down while that's decided
+                        main.post(() -> duck(true));
+                        break;
+                    case TurnTaker.UNDUCK:
+                        main.post(() -> duck(false));
+                        break;
                     case TurnTaker.BACKCHANNEL:
                         backchannel(BACKCHANNELS[rnd.nextInt(BACKCHANNELS.length)]);
                         main.post(face::nod);
@@ -1110,6 +1128,8 @@ final class LiveConversation {
                         rt.endpoint = now;
                         rt.speechEnd = now - turns.lastSilentMs();
                         timer = rt;
+                        EarlyIntent.Result er = early.take(talked);   // 4.4.18
+                        if (er != null) earlyByGen.put(gen, er);
                         main.post(() -> { face.nod(); face.setMood(FaceView.THINKING); ui.status("Writing down what you said\u2026"); });
                         worker.execute(() -> handleTurn(pcm, gen, fl, talked));
                         break;
@@ -1139,7 +1159,8 @@ final class LiveConversation {
             t.bargeInMs = voiceCall ? 450 : 600;
         } else {
             t.bargeInExtraDb = voiceCall ? 10 : 15;
-            t.bargeInMs = voiceCall ? 220 : 320;
+            t.bargeInMs = voiceCall ? 200 : 320;   // 4.4.18: 220 -> 200 ms with the voice-call echo canceler
+            t.duckMs = voiceCall ? 100 : 160;
         }
     }
 
@@ -1193,15 +1214,18 @@ final class LiveConversation {
         double conf = Double.NaN;   // 4.4.4: the recognizer's own confidence, when it gives one
         ReplyTimer rt = timerFor(gen);
         if (rt != null) rt.mark("sttStart");
+        EarlyIntent.Result er = earlyByGen.remove(gen);   // 4.4.18: written down during the wait, nothing said since
+        String early0 = EarlyIntent.transcript(er);
         try {
-            String t = ai.transcribe(wav);
-            conf = ai.lastSttConfidence;
+            String t = early0 != null ? early0 : ai.transcribe(wav);
+            conf = early0 != null ? er.conf : ai.lastSttConfidence;
             heard = t == null ? "" : t.trim();
         } catch (Exception e) {
             err = e;
             MicDoctor.sttError(how, e);
         }
-        String model = ai.lastSttModel;
+        String model = early0 != null ? er.model : ai.lastSttModel;
+        if (early0 != null) { MicDoctor.log("Used the words written down during the wait (no second speech-to-text)"); if (rt != null) rt.note = "early transcript"; }
         if (rt != null) { rt.mark("sttDone"); rt.sttModel = model == null ? how : model; }
         sent.recognizer = how + (model == null || model.isEmpty() || ai.offlineNow() ? "" : " " + model);
         sent.error = err == null ? "" : MicDoctor.redact(String.valueOf(err.getMessage() == null ? err.getClass().getSimpleName() : err.getMessage()));
@@ -1252,6 +1276,7 @@ final class LiveConversation {
             }
         }
         if (gen != generation.get()) { carryOver = (carryOver + " " + heard).trim(); return; }
+        if (early0 != null && carryOver.isEmpty() && heard.equals(early0)) draftByGen.put(gen, er);   // 4.4.18
         if (!carryOver.isEmpty()) { heard = carryOver + " " + heard; carryOver = ""; }
         if (heard.isEmpty() || Phantom.isPhantom(heard, pcm, noiseFloor)) {
             boolean empty = heard.isEmpty();
@@ -1368,6 +1393,9 @@ final class LiveConversation {
             return;
         }
         String reply = ai.hasAttachments() ? "" : NativeEngine.solve(heard);
+        EarlyIntent.Result drafted = draftByGen.remove(gen);   // 4.4.18: an answer made ready during the wait
+        if (reply.isEmpty() && drafted != null && askText.equals(heard) && ai.configured() && ResponseSpeed.stream
+                && !ai.hasAttachments() && speakPrepared(heard, drafted, gen)) return;
         if (reply.isEmpty() && ai.configured() && ResponseSpeed.stream) { answerStreaming(heard, askText, gen); return; }
         if (reply.isEmpty()) {
             if (!ai.configured()) reply = offlineOr(heard, "I heard you say: " + heard + ". Add an AI key in Settings, or restore your keys, and I can really talk.");
@@ -1616,6 +1644,7 @@ final class LiveConversation {
                     partLen = part.text.length();
                     player = mp;
                     mp.start();
+                    FaceBus.watchPlayer(mp);   // 4.4.18 lip-sync
                     audioOut();
                     main.removeCallbacks(captionTick);
                     main.post(captionTick);
@@ -1830,6 +1859,7 @@ final class LiveConversation {
                         while (off < b.length && epoch == pcmEpoch.get()) {
                             int n = track.write(b, off, b.length - off);
                             if (n <= 0) break;
+                            FaceBus.pcmOut(off == 0 ? b : java.util.Arrays.copyOfRange(b, off, off + n), n, rate, 180);   // 4.4.18 lip-sync
                             off += n;
                         }
                         frames += b.length / 2;
@@ -1995,5 +2025,98 @@ final class LiveConversation {
         i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, (long) ResponseSpeed.endpointMs());
         try { recognizer.startListening(i); }
         catch (Exception e) { MicDoctor.log("Phone recognizer wouldn't start"); recognizer = null; if (running) main.postDelayed(this::listenOnce, 1500); }
+    }
+
+    // ---- 4.4.18: face & reactions (listening sounds, turning down when talked over, the answer made ready early) ----
+
+    /** How far his voice drops while it is being decided whether the person is talking over him. */
+    static final float DUCK_VOL = 0.25f;
+    private volatile boolean ducked;
+    private final EarlyIntent early = new EarlyIntent(this::aiClient);
+    private AiClient aiClient() { return ai; }
+    private final java.util.Map<Integer, EarlyIntent.Result> earlyByGen = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Map<Integer, EarlyIntent.Result> draftByGen = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** The voice the cached listening sounds are made in ("phone" or the natural AI voice). */
+    String voiceKey() { return fillerKey(); }
+
+    private final ListenReactions.Out listenOut = new ListenReactions.Out() {
+        @Override public boolean canSpeak() {
+            return running && !replying && !ducked && voiceTap == null && !roomEar && Backchannels.ready() && !speaking();
+        }
+        @Override public void backchannel() {
+            // Soft, on the call's channel; on the loudspeaker the mic ignores it and a short room tail (see audioLoop).
+            Backchannels.play(running, Math.min(1f, vol() * 0.9f), onLoudspeaker ? 350 : 0);
+        }
+    };
+
+    private void faceCallStarted() {
+        FaceBus.callActive = true;
+        ducked = false;
+        early.reset();
+        earlyByGen.clear();
+        draftByGen.clear();
+        // After the greeting, so making the clips (first call with a voice only) never delays it.
+        main.postDelayed(() -> { if (running) Backchannels.prepare(ctx, voiceKey(), this::renderVoice); }, 4000);
+    }
+
+    private void faceCallStopped() {
+        FaceBus.callActive = false;
+        FaceBus.unwatch();
+        Backchannels.stop();
+        early.reset();
+        earlyByGen.clear();
+        draftByGen.clear();
+        ducked = false;
+    }
+
+    /** Main thread: turns his voice down (someone may be talking over him) or back up. */
+    private void duck(boolean on) {
+        if (on && !replying) return;
+        ducked = on;
+        float v = vol();
+        android.media.AudioTrack t = pcmTrack;
+        if (t != null) try { t.setVolume(v); } catch (Exception ignored) { }
+        android.media.MediaPlayer mp = player;
+        if (mp != null) try { mp.setVolume(v, v); } catch (Exception ignored) { }
+        android.media.MediaPlayer fp = fillerPlayer;
+        if (fp != null) try { fp.setVolume(v, v); } catch (Exception ignored) { }
+        FaceBus.attentive(on);
+    }
+
+    /**
+     * Worker thread: speaks the answer drafted during the wait (EarlyIntent) for exactly these words. Waits up to 2 s for
+     * it; false (nothing done) when there is no usable draft, so the normal answer runs instead.
+     */
+    private boolean speakPrepared(String heard, EarlyIntent.Result r, int gen) {
+        String d = r.draft(2000);
+        String reply = d == null ? "" : d.trim();
+        if (reply.isEmpty()) return false;
+        if (gen != generation.get()) { carryOver = heard; return true; }
+        ai.noteTurn(heard, reply);
+        ReplyTimer rt = timerFor(gen);
+        if (rt != null) { rt.mark("aiFirstText"); rt.mark("firstClause"); rt.path = ai.lastPath; }
+        MicDoctor.log("Answered with the reply made ready during the wait");
+        StringBuilder buf = new StringBuilder(reply);
+        boolean started = false;
+        String sn;
+        while ((sn = nextSentence(buf, !started)) != null) {
+            String x = sn;
+            if (!started) { started = true; main.post(() -> beginStream(gen)); }
+            main.post(() -> speakPart(gen, x));
+        }
+        String rest = buf.toString().trim();
+        if (!rest.isEmpty()) {
+            if (!started) main.post(() -> beginStream(gen));
+            main.post(() -> speakPart(gen, rest));
+        }
+        String lower = heard.toLowerCase(Locale.ROOT);
+        boolean bye = lower.contains("goodbye") || lower.equals("bye") || lower.equals("bye.");
+        main.post(() -> {
+            ui.caption(name, reply);
+            endStream(gen);
+            if (bye) main.postDelayed(this::stop, 4000);
+        });
+        return true;
     }
 }

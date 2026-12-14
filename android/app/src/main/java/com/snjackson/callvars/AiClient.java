@@ -1479,4 +1479,81 @@ final class AiClient {
 
     /** 16 kHz-style mono WAV; 4.4.2: built by SttAudio from the real rate (callers pass what they recorded at). */
     static byte[] wav(short[] pcm, int rate) { return SttAudio.wav(pcm, rate, 1); }
+
+    // ---- 4.4.18: an answer made ready while the person is still talking (EarlyIntent) ----
+
+    /**
+     * A short spoken answer to userText with no tools, built like a quick turn but WITHOUT adding anything to the
+     * conversation history (the person may still go on talking, and then it is thrown away). Returns null when the model
+     * says it needs a tool, or there is nothing to say. Never runs offline or with something attached.
+     */
+    String draftQuick(String userText) throws Exception {
+        if (userText == null || userText.trim().isEmpty() || offlineNow() || !onlineConfigured()) return null;
+        // 4.4.17 agent levels: only turns that Level 1 or 2 would answer without tools get a draft (L3/L4 need tools or a plan).
+        String prev;
+        synchronized (this) { prev = unaddressed(previousUserTextBefore()); }
+        AgentLevels.Route route = AgentLevels.route(this, userText, prev, true);
+        if (route.level > AgentLevels.MAIN) return null;
+        int level = route.level;
+        JSONArray messages = new JSONArray();
+        synchronized (this) {
+            if (!pendingImages.isEmpty() || pendingText.length() > 0) return null;
+            java.util.TimeZone tz = java.util.TimeZone.getDefault();
+            String now = new java.text.SimpleDateFormat("EEEE, MMMM d, yyyy, h:mm a z", java.util.Locale.US)
+                    .format(new java.util.Date()) + " (" + tz.getID() + ", UTC"
+                    + new java.text.SimpleDateFormat("XXX", java.util.Locale.US).format(new java.util.Date()) + ")";
+            messages.put(msg("system", systemPrompt
+                    + AgentLevels.UNDERSTANDING
+                    + localeNote()
+                    + (tools != null ? tools.agencyNote() : "")
+                    + (tools != null ? SelfKnowledge.promptSection(tools) + SelfCode.promptSummary(tools.context())
+                            + RemoteBrain.promptSection(tools.context()) : "")
+                    + TIME_NOTE
+                    + (brain != null ? brain.promptSection() : "")
+                    + ResponseSpeed.promptNote() + SPOKEN_STYLE + SPOKEN_NOTE
+                    + QUICK_NOTE
+                    + (level == AgentLevels.QUICK ? AgentLevels.QUICK_LEVEL_NOTE : "")
+                    + " Right now it is " + now + "."));
+            int from = Math.max(0, history.size() - 40);
+            while (from > 0 && from < history.size() && !"user".equals(history.get(from).optString("role"))) from--;
+            for (int i = from; i < history.size(); i++) {
+                JSONObject h = history.get(i);
+                if ("tool".equals(h.optString("role"))) continue;
+                if (h.has("tool_calls")) {
+                    String c = h.isNull("content") ? "" : h.optString("content", "").trim();
+                    if (!c.isEmpty()) messages.put(msg("assistant", c));
+                    continue;
+                }
+                messages.put(h);
+            }
+        }
+        messages.put(msg("user", userText));
+        JSONObject body = new JSONObject().put("model", AgentLevels.modelFor(this, level)).put("messages", messages);
+        addOutputLimit(body, false);
+        JSONObject message = turnWithLimitRetry(body, null);
+        String said = message.isNull("content") ? "" : message.optString("content", "").trim();
+        // [[TOOLS]] / [[UP]] / any other signal: no draft; the normal turn decides with its usual escalation.
+        if (said.isEmpty() || said.startsWith("[[")) return null;
+        lastDraftLevel = route.label();
+        lastDraftRoute = route;
+        lastDraftModel = body.optString("model");
+        return said;
+    }
+
+    /** 4.4.18: a turn answered with a draft made ready early goes into the history like any other turn. */
+    synchronized void noteTurn(String userText, String reply) {
+        try {
+            history.add(msg("user", userText));
+            history.add(msg("assistant", reply));
+            lastLevel = lastDraftLevel;
+            AgentLevels.Route r = lastDraftRoute;
+            if (r != null) AgentLevels.logLevel("spoken, early draft", r, lastDraftModel, null);   // the level line + History tag
+            lastPath = lastDraftLevel + ", early draft";
+            sttContextText = Ui.clip(userText, 120) + " " + Ui.clip(reply, 120);   // 4.4.17 speech-to-text context hint
+        } catch (Exception ignored) { }
+    }
+
+    /** 4.4.18: the agent level the last early draft was made at. */
+    volatile String lastDraftLevel = "", lastDraftModel = "";
+    private volatile AgentLevels.Route lastDraftRoute;
 }

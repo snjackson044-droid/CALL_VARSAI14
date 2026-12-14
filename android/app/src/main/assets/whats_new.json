@@ -1,5 +1,14 @@
 {
   "versions": [
+    {"version": "4.4.18", "date": "2026-12-14", "changes": [
+      "A face that listens while you talk",
+      "Open it from More > Face screen. It's a drawn character (three looks: Classic, Warm, Robot), not a real person. It blinks and breathes, nods at your pauses, raises its eyebrows when your voice goes up like a question, looks away while he thinks, moves its mouth with his voice, and goes still and looks at you when you cut in",
+      "During a conversation a small face shows on the call screen, and in Live Studio you can use it as his picture on the stream",
+      "While you're still talking he may say a soft \u201Cmm-hm\u201D or \u201Cright\u201D in a short pause, in his own voice. Light (the default) is now and then; Normal a bit more often; or Off. Never while you're saying words, and not into a live stream",
+      "With a headset, talking over him turns him down right away and stops him. On the loudspeaker you can turn this on too",
+      "He can get a short answer ready while you're still talking, but he still waits your full \u201CWait after you stop talking\u201D time before he says anything",
+      "All of it is in Settings > Face & reactions. It's a rough imitation of how people react, not human timing"
+    ]},
     {"version": "4.4.17", "date": "2026-12-14", "changes": [
       "CallVars understands what you mean, and has agent levels",
       "His main brain on OpenAI is now GPT-4o, on calls, after the wake word, while you're live and when he answers your chats and email. He reads slang, half sentences, run-on sentences and words the phone misheard for what you mean, picks up tone and what you're hinting at, and only asks a short question when two meanings would lead to different actions",

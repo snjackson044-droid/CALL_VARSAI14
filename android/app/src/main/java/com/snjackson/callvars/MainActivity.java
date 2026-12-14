@@ -45,6 +45,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
     private SharedPreferences prefs;
     private FaceView photoFace;
     private FaceVideoView videoFace;
+    private FaceScreen faceScreen;   // 4.4.18
     private boolean useVideo;
     private SelfView self;
     private TextView nameLabel, status, caption, youSaid;
@@ -276,6 +277,14 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         cpl.setMargins(0, dp(10), dp(10), 0);
         previewPanel.addView(closePreview, cpl);
         root.addView(previewPanel, new FrameLayout.LayoutParams(-1, -1));
+
+        // 4.4.18: the animated Face screen and the small face bubble during a conversation.
+        faceScreen = FaceScreen.attach(this, root, new FaceScreen.Host() {
+            @Override public void toggleCall() { toggle(); }
+            @Override public boolean inCall() { return live != null && live.isRunning(); }
+            @Override public String caption() { return captionNow(); }
+            @Override public String name() { return prefs.getString("name", AppVoice.DEFAULT_NAME); }
+        });
 
         setContentView(Ui.safe(root));
 
@@ -677,6 +686,9 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         ResponseSpeed.section(this, form, prefs, this::speedChanged);
         // 4.4.17: Agent levels (Auto or a cap, the level in History, the speech-to-text context hint, the main model).
         AgentLevels.section(this, form, prefs);
+        // 4.4.18: Face & reactions (the old "little reactions" switch above is replaced by its Off / Light / Normal).
+        bc.setVisibility(View.GONE);
+        FaceSettings.section(this, form, prefs, () -> bc.setChecked(FaceSettings.reactions != FaceSettings.OFF));
 
         // Volume
         header(form, "Volume");
@@ -1110,21 +1122,24 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
 
     @Override public void setMood(int mood) {
         photoFace.setMood(mood);
+        if (FaceBus.mood != FaceBus.INTERRUPTED || mood != FaceView.LISTENING
+                || FaceBus.now() - FaceBus.interruptedAt > 1500) FaceBus.mood(mood);   // 4.4.18: the animated face
         if (!live.isRunning()) return;
         status(mood == FaceView.LISTENING ? "Listening" : mood == FaceView.THINKING ? "Thinking..."
                 : mood == FaceView.SPEAKING ? "Speaking" : "");
     }
 
-    @Override public void nod() { photoFace.nod(); }
+    @Override public void nod() { photoFace.nod(); FaceBus.nod(); }
 
     @Override public void setTalking(boolean talking) {
+        FaceBus.talking(talking);   // 4.4.18
         runOnUiThread(() -> {
             photoFace.setTalking(talking);
             if (useVideo) videoFace.setTalking(talking);
         });
     }
 
-    @Override public void setWord(String word) { photoFace.setWord(word); }
+    @Override public void setWord(String word) { photoFace.setWord(word); FaceBus.word(); }
 
     // ---------- Ui ----------
 
@@ -2081,10 +2096,18 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         });
     }
 
+    private AvatarFace streamFace;   // 4.4.18
+
     /** His face right now (video loop or animated photo), for VR mode and external displays. UI thread only. */
     @Override
     public Bitmap faceFrame(int w, int h) {
         if (w <= 0 || h <= 0) return null;
+        if (FaceSettings.on && FaceSettings.onStream) {   // 4.4.18: the animated face as his picture on the stream
+            if (streamFace == null) streamFace = new AvatarFace();
+            Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            streamFace.draw(new android.graphics.Canvas(b), w, h);
+            return b;
+        }
         if (useVideo) return videoFace.frame(w, h);
         int vw = photoFace.getWidth(), vh = photoFace.getHeight();
         if (vw == 0 || vh == 0) return null;
@@ -2118,4 +2141,11 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
     @Override public void openSettings() { settings(); }
     @Override public void recordFace() { recordClip(CLIP_LISTEN); }
     @Override public void reload() { recreate(); }
+
+    /** 4.4.18: Back closes the Face screen first. */
+    @Override
+    public void onBackPressed() {
+        if (faceScreen != null && faceScreen.onBack()) return;
+        super.onBackPressed();
+    }
 }

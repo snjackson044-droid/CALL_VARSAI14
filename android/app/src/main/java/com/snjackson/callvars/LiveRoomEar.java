@@ -160,6 +160,7 @@ final class LiveRoomEar implements StudioMixer.RoomEar {
 
     private void loop() {
         TurnTaker tt = new TurnTaker();
+        ListenReactions faceReact = new ListenReactions(false);   // 4.4.18: the face reacts while live; no sounds into the stream
         tt.endOfTurnMs = 750;            // a natural pause between people (4.4.15: 650 ms with Reply speed Fast, below).
                                          // 4.4.16: this only splits the room's transcript into turns; a direct question
                                          // still waits the user's "Wait after you stop talking" before he answers (decide)
@@ -187,8 +188,9 @@ final class LiveRoomEar implements StudioMixer.RoomEar {
                 tt.endOfTurnMs = ResponseSpeed.replyFast ? ResponseSpeed.FAST_ENDPOINT_MS : 750;
                 tt.shortGraceMs = ResponseSpeed.shortGraceMs();
                 // Echo-safe: on the loudspeaker the mic hears his voice, so it's ignored while he talks (and its tail).
-                if (!headphones && (him || now < hisTail)) java.util.Arrays.fill(frame, (short) 0);
+                if (!headphones && (him || now < hisTail || Backchannels.ownAudio(now))) java.util.Arrays.fill(frame, (short) 0);
                 int e = tt.feed(frame, FRAME, him, him);
+                faceReact.feed(frame, FRAME, tt, now, NO_SOUND);   // 4.4.18
                 roomTalking = tt.userTalking();
                 if (roomTalking) lastRoomVoiceAt = now;
                 switch (e) {
@@ -530,4 +532,10 @@ final class LiveRoomEar implements StudioMixer.RoomEar {
             return new double[]{pitches.get(pitches.size() / 2), zSum / zN};
         }
     }
+
+    /** 4.4.18: while live the face still nods and raises its eyebrows, but he makes no listening sounds into the stream. */
+    private static final ListenReactions.Out NO_SOUND = new ListenReactions.Out() {
+        @Override public boolean canSpeak() { return false; }
+        @Override public void backchannel() { }
+    };
 }

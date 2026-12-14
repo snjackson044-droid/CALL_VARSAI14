@@ -8,6 +8,11 @@ import java.util.Arrays;
  */
 final class TurnTaker {
     static final int NONE = 0, USER_STARTED = 1, BACKCHANNEL = 2, USER_FINISHED = 3, BARGE_IN = 4;
+    /** 4.4.18: someone may be starting to talk over him (turn him down); UNDUCK: it was nothing (turn him back up). */
+    static final int DUCK = 5, UNDUCK = 6;
+    /** 4.4.18: how long a barge-in candidate must last before he is turned down (BARGE_IN still needs bargeInMs). */
+    int duckMs = 100;
+    private boolean ducked;
     static final int SAMPLE_RATE = 16000;
 
     int endOfTurnMs = 650, backchannelGapMs = 240, backchannelMinTalkMs = 1600,
@@ -109,6 +114,7 @@ final class TurnTaker {
             agentMs += ms;
         } else {
             agentMs = 0;
+            ducked = false;
             warmMs = 0;
             quietMs = 0;
             wasAudible = false;
@@ -131,7 +137,10 @@ final class TurnTaker {
                 if (veryLoud) { onsetMs += ms; onsetGapMs = 0; }
                 else if (onsetMs > 0 && (onsetGapMs += ms) < bargeInGapMs) { /* keep counting */ }
                 else { onsetMs = 0; onsetGapMs = 0; }
-                if (onsetMs >= bargeInMs) { onsetGapMs = 0; begin(); return BARGE_IN; }
+                if (onsetMs >= bargeInMs) { onsetGapMs = 0; ducked = false; begin(); return BARGE_IN; }
+                // 4.4.18: turn him down early while it's being decided, and back up if it stops short of a barge-in.
+                if (!ducked && onsetMs >= duckMs && duckMs < bargeInMs) { ducked = true; return DUCK; }
+                if (ducked && onsetMs == 0) { ducked = false; return UNDUCK; }
                 return NONE;
             }
             onsetMs = loud ? onsetMs + ms : 0;
@@ -185,6 +194,19 @@ final class TurnTaker {
         uttLen = 0;
         return out;
     }
+
+    /**
+     * 4.4.18: a copy of the turn so far, with the same trailing-silence trim as takeUtterance, without ending or consuming
+     * it (EarlyIntent writes down what was said before the wait is over).
+     */
+    short[] peekUtterance() {
+        int len = uttLen;
+        if (silentMs > 1000) len = Math.max(0, uttLen - (int) ((silentMs - 300) * (long) SAMPLE_RATE / 1000));
+        return Arrays.copyOf(utt, len);
+    }
+
+    /** 4.4.18: a DUCK was sent and neither BARGE_IN nor UNDUCK has followed yet. */
+    boolean isDucked() { return ducked; }
 
     private void begin() {
         talking = true;
