@@ -142,6 +142,12 @@ final class Tools {
                 props("to", str("Recipient address"), "subject", str("Subject"), "body", str("Body text"),
                         "confirmed", bool("True only after the user said yes")),
                 "to", "subject", "body", "confirmed"));
+        // 4.4.22: the inboxes he watches (Settings > Email).
+        t.put(fn("email_inboxes", "The email inboxes you watch for the user (Gmail, Outlook, Yahoo, AOL, any IMAP): status lists each "
+                        + "inbox, whether it's watched, Auto-reply or Just tell me, the last check, and the latest emails you told him "
+                        + "about or answered. open shows the Email screen where he adds an account (one tap for Gmail), turns "
+                        + "Auto-reply on or off, tests or removes one. Use open when he wants to add or change an inbox.",
+                props("action", str("status or open")), "action"));
         // 4.4.9: always declared (token or not); git / repo / commit / push words named so the model maps them here.
         t.put(fn("github", "Git and GitHub: see and work on the user's GitHub repositories (\"the repo on git\", code, commits, "
                         + "branches, issues, pull requests, pushing changes). Use it whenever the user mentions git, GitHub, a repo, "
@@ -238,6 +244,7 @@ final class Tools {
                 case "send_email": return sendEmail(a);
                 case "github": return github(a);
                 case "whats_new": return SelfKnowledge.whatsNewText(ctx, a.optString("version", ""), 3);
+                case "email_inboxes": return emailInboxes(a.optString("action", "status"));
                 case "self_code": return SelfCode.run(ctx, this, a);
                 case "call_vars_solve": return solve(a);
                 case "remember": return brain == null ? "No memory." : brain.remember(a.optString("fact"));
@@ -502,6 +509,34 @@ final class Tools {
 
     private String mailUser() { return prefs.getString("mail_user", "").trim(); }
     private String mailPass() { return Secrets.get(ctx, Secrets.MAIL_PASS).replace(" ", ""); }
+
+    /** 4.4.22: status of the watched inboxes, or opens Settings > Email. Never shows a password or token. */
+    private String emailInboxes(String action) {
+        if ("open".equalsIgnoreCase(action)) {
+            try {
+                ctx.startActivity(new android.content.Intent(ctx, MainActivity.class).putExtra(EmailScreen.EXTRA_OPEN, true)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP));
+                return "Opened the Email screen. He can tap + Add account there (Gmail signs in with one tap; Yahoo and AOL need an app password).";
+            } catch (Exception e) {
+                return "Couldn't open it; tell him: Settings > Email > Email accounts.";
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        java.util.List<EmailAccounts.Acct> list = EmailAccounts.all(ctx);
+        if (list.isEmpty()) return "No inboxes yet. Offer to open the Email screen (action open) so he can add one.";
+        for (EmailAccounts.Acct x : list)
+            sb.append("- ").append(x.label()).append(": ").append(x.enabled ? (x.autoReply ? "watched, Auto-reply" : "watched, Just tell me") : "off")
+                    .append(x.status.isEmpty() ? "" : " (" + Ui.clip(x.status, 160) + ")").append('\n');
+        org.json.JSONArray h = EmailMonitor.history(ctx);
+        if (h.length() > 0) sb.append("Latest:\n");
+        for (int i = h.length() - 1, n = 0; i >= 0 && n < 6; i--, n++) {
+            org.json.JSONObject e = h.optJSONObject(i);
+            if (e == null) continue;
+            sb.append("- ").append(e.optString("acct")).append(" from ").append(e.optString("from")).append(": ")
+                    .append(Ui.clip(e.optString("subject"), 80)).append(" [").append(e.optString("action")).append("]\n");
+        }
+        return sb.toString();
+    }
 
     private String listEmails(int count, boolean unread, String search) throws Exception {
         if (mailUser().isEmpty() || mailPass().isEmpty())

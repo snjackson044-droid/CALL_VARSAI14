@@ -1,5 +1,8 @@
 {
   "versions": [
+    {"version": "4.4.22", "date": "2026-12-14", "changes": [
+      "CallVars can watch all your email inboxes (Gmail, Outlook, Yahoo, AOL and more) and reply for you."
+    ]},
     {"version": "4.4.21", "date": "2026-12-14", "changes": [
       "The main screen face is now the live, animated face."
     ]},

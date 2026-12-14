@@ -77,14 +77,15 @@ final class EmailAutoReply {
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("callvars", Context.MODE_PRIVATE); }
 
-    static boolean on(Context c) { return prefs(c).getBoolean(PREF_ON, false); }
+    /** 4.4.22: true when any email account is switched on (Settings > Email). PREF_ON is the 4.4.5 switch, kept for migration. */
+    static boolean on(Context c) { return EmailAccounts.anyEnabled(c); }
 
     static String address(Context c) {
         String a = prefs(c).getString(PREF_ADDR, DEFAULT_ADDR);
         return a == null || a.trim().isEmpty() ? DEFAULT_ADDR : a.trim();
     }
 
-    private static String password(Context c) {
+    static String password(Context c) {
         String p = SecureStore.get(c).getString(SECRET_PASS, "");
         return p == null ? "" : p.replace(" ", "").trim();
     }
@@ -131,7 +132,7 @@ final class EmailAutoReply {
 
     // ---------- Schedule ----------
 
-    /** Books (or cancels) the every-15-minutes check to match the toggle. */
+    /** Books (or cancels) the every-15-minutes check: on while any inbox is switched on. */
     static void schedule(Context c) {
         WorkManager wm = WorkManager.getInstance(c.getApplicationContext());
         if (!on(c)) { wm.cancelUniqueWork(WORK); return; }
@@ -143,161 +144,52 @@ final class EmailAutoReply {
 
     // ---------- Settings ----------
 
-    /** The Settings section: toggle, address, app password, hint, Check now. Returns the save action. */
+    /**
+     * 4.4.22: the Settings card: a summary of the watched inboxes and the button to the Email screen (accounts, Add account,
+     * per-account on/off and Auto-reply, Test, History). Everything there saves at once, so the returned save does nothing.
+     */
     static Runnable settingsSection(Activity a, LinearLayout form) {
-        SharedPreferences p = prefs(a);
-        Ui.header(form, "Email auto-reply (4.4.5)");
-        Ui.note(form, "When on, CallVars checks its inbox every 15 minutes and answers each new email with the AI, as this address. "
-                + "Anyone can email it. Gmail needs 2-Step Verification and an App Password (myaccount.google.com/apppasswords); "
-                + "your normal Gmail password won't work. The app password is stored encrypted on this phone.");
-        android.widget.Switch sw = new android.widget.Switch(a);
-        sw.setText("Email auto-reply");
-        sw.setTextColor(0xFF222222);
-        sw.setChecked(on(a));
-        sw.setPadding(0, Ui.dp(a, 8), 0, Ui.dp(a, 8));
-        form.addView(sw);
-        EditText addr = Ui.field(form, "Auto-reply email address", address(a), false);
-        EditText pass = Ui.field(form, "Gmail app password for that address", password(a), true);
+        Ui.header(form, "Email (4.4.22)");
+        Ui.note(form, "CallVars can watch all your inboxes (Gmail, Outlook, Yahoo, AOL and more), tell you about new email from real "
+                + "people, and reply for you when you switch Auto-reply on for an inbox.");
         TextView status = Ui.note(form, statusLine(a));
-        Runnable save = () -> {
-            boolean was = on(a), now = sw.isChecked();
-            String ad = addr.getText().toString().trim();
-            SharedPreferences.Editor e = p.edit().putBoolean(PREF_ON, now).putString(PREF_ADDR, ad.isEmpty() ? DEFAULT_ADDR : ad);
-            // Only mail that arrives after it's turned on is answered, so an old unread pile is left alone.
-            if (now && !was) e.putLong(PREF_SINCE, System.currentTimeMillis());
-            e.apply();
-            String pw = pass.getText().toString().replace(" ", "").trim();
-            SharedPreferences.Editor se = SecureStore.get(a).edit();
-            if (pw.isEmpty()) se.remove(SECRET_PASS); else se.putString(SECRET_PASS, pw);
-            se.apply();
-            if (now != was) log(a, now ? "Email auto-reply turned on for " + address(a) : "Email auto-reply turned off", null);
-            try {
-                schedule(a);
-            } catch (Exception ex) {
-                android.widget.Toast.makeText(a, "Email auto-reply couldn't be scheduled: " + safe(a, ex), android.widget.Toast.LENGTH_LONG).show();
-            }
-            // 4.4.7: say right away when it's on but can't work, instead of failing quietly every 15 minutes.
-            if (now) {
-                String problem = passwordForCheck(a).isEmpty() ? "it has no Gmail app password for " + address(a) + " yet"
-                        : !StoreAgent.aiReady(a) ? "there's no AI key yet (Settings, AI service)" : null;
-                if (problem != null) {
-                    record(a, "On, but not working: " + problem + ".");
-                    android.widget.Toast.makeText(a, "Email auto-reply is on, but " + problem + ".", android.widget.Toast.LENGTH_LONG).show();
-                }
-            }
-        };
-        form.addView(Ui.buttonRow(a, Ui.pill(a, "Check now", 0xFF34C759, v -> {
-            save.run();
-            status.setText("Checking the inbox\u2026");
-            Handler main = new Handler(Looper.getMainLooper());
-            io.execute(() -> {
-                String r;
-                try { r = runOnce(a.getApplicationContext(), true); }
-                catch (Exception ex) { r = record(a.getApplicationContext(), describe(a.getApplicationContext(), ex)); }
-                catch (Throwable t) { r = record(a.getApplicationContext(), "Couldn't check: " + t.getClass().getSimpleName()); }
-                String fr = r;
-                main.post(() -> status.setText(fr));
-            });
-        })));
-        return save;
+        status.setTextColor(0xFF0B5CD5);
+        form.addView(Ui.buttonRow(a, Ui.pill(a, "Email accounts", 0xFF2D7FF9, v -> EmailScreen.open(a)),
+                Ui.pill(a, "Check now", 0xFF34C759, v -> {
+                    status.setText("Checking your inboxes\u2026");
+                    Handler main = new Handler(Looper.getMainLooper());
+                    io.execute(() -> {
+                        String r;
+                        try { r = runOnce(a.getApplicationContext(), true); }
+                        catch (Throwable t) { r = record(a.getApplicationContext(), "Couldn't check: " + t.getClass().getSimpleName()); }
+                        String fr = r;
+                        main.post(() -> status.setText(fr));
+                    });
+                })));
+        return () -> { };
     }
 
     static String statusLine(Context c) {
+        java.util.List<EmailAccounts.Acct> list = EmailAccounts.all(c);
+        if (list.isEmpty()) return "No email accounts yet. Tap Email accounts, then Add account.";
+        int on = 0, auto = 0;
+        for (EmailAccounts.Acct x : list) { if (x.enabled) on++; if (x.enabled && x.autoReply) auto++; }
         String last = prefs(c).getString(PREF_LAST, "");
-        return (on(c) ? "On" : "Off") + (passwordForCheck(c).isEmpty() ? " \u00B7 no app password yet" : "")
-                + (last.isEmpty() ? "" : " \u00B7 last check: " + last);
+        return list.size() + " inbox" + (list.size() == 1 ? "" : "es") + ", " + on + " watched, " + auto + " on Auto-reply"
+                + (last.isEmpty() ? "" : " \u00B7 last check: " + Ui.clip(last, 160));
+    }
+
+    /** From the Email screen when an account changes: book or cancel the check, never throwing into the UI. */
+    static void scheduleSafely(Context c) {
+        try { schedule(c); } catch (Exception e) { MicDoctor.log("Email check couldn't be scheduled: " + e.getClass().getSimpleName()); }
     }
 
     // ---------- The check ----------
 
-    /** One pass over the inbox. manual = the Check now button (runs even when the toggle is off). Returns a one-line summary. */
+    /** 4.4.22: one pass over every switched-on inbox (EmailMonitor). manual = Check now. Returns a one-line summary. */
     static String runOnce(Context c, boolean manual) throws Exception {
         synchronized (LOCK) {
-            if (!manual && !on(c)) return "Email auto-reply is off.";
-            String user = address(c), pass = passwordForCheck(c);
-            if (pass.isEmpty()) return record(c, "Not checked: add the Gmail app password for " + user + " first (Settings, Email auto-reply).");
-            if (!StoreAgent.aiReady(c)) return record(c, "Not checked: add an AI key in Settings, AI service, first.");
-            SharedPreferences p = prefs(c);
-            long since = p.getLong(PREF_SINCE, 0);
-            if (since == 0) { since = System.currentTimeMillis(); p.edit().putLong(PREF_SINCE, since).apply(); }
-
-            int replied = 0, skipped = 0, limited = 0, failed = 0;
-            String lastFail = "";
-            boolean capHit = false;
-            Properties props = new Properties();
-            props.put("mail.imaps.host", "imap.gmail.com");
-            props.put("mail.imaps.port", "993");
-            props.put("mail.imaps.ssl.enable", "true");
-            props.put("mail.imaps.peek", "true");               // reading a message doesn't mark it read; we do that ourselves
-            props.put("mail.imaps.timeout", "20000");
-            props.put("mail.imaps.connectiontimeout", "20000");
-            Store store = Session.getInstance(props).getStore("imaps");
-            store.connect("imap.gmail.com", 993, user, pass);
-            try {
-                Folder inbox = store.getFolder("INBOX");
-                inbox.open(Folder.READ_WRITE);
-                // IMAP dates are day-precise, so search from the day before and filter exactly below.
-                SearchTerm term = new AndTerm(new FlagTerm(new Flags(Flags.Flag.SEEN), false),
-                        new ReceivedDateTerm(ComparisonTerm.GE, new Date(since - 24 * 3600_000L)));
-                Message[] msgs = inbox.search(term);
-                int handled = 0;
-                for (Message m : msgs) {
-                    if (handled >= MAX_PER_RUN) break;
-                    Date rd = m.getReceivedDate();
-                    if (rd != null && rd.getTime() < since) continue;   // arrived before auto-reply was on: leave it unread
-                    handled++;
-                    String from = sender(m);
-                    String why = skipReason(m, from, user);
-                    if (why != null) {
-                        markSeen(m);
-                        skipped++;
-                        MicDoctor.log("Email auto-reply skipped a message from " + from + " (" + why + ")");
-                        continue;
-                    }
-                    if (!dayAllows(p)) { capHit = true; break; }        // left unread; answered after the daily cap resets
-                    if (!senderAllows(p, from)) {
-                        markSeen(m);
-                        limited++;
-                        MicDoctor.log("Email auto-reply: " + from + " already got a reply in the last hour; not answering again");
-                        continue;
-                    }
-                    String subject = m.getSubject() == null ? "" : m.getSubject();
-                    try {
-                        String body = clip(bodyOf(m), MAX_BODY);
-                        String prompt = "From: " + fromDisplay(m) + "\nSubject: " + subject + "\n\n--- email ---\n" + body + "\n--- end ---\n\n"
-                                + "Write the reply.";
-                        // 4.4.17: through the agent levels (Quick / Main gpt-4o / email specialist / plan + review).
-                        AgentLevels.TextResult lr = AgentLevels.textReply(c, SYSTEM_PROMPT, prompt, subject + "\n" + clip(body, 400), "", "email");
-                        String reply = lr.text.trim();
-                        if (reply.isEmpty()) throw new Exception("the AI returned an empty reply");
-                        reply = scrubSecrets(c, reply);                  // never mail a saved key or password
-                        send(c, user, pass, (MimeMessage) m, reply);
-                        markSeen(m);
-                        try { m.setFlag(Flags.Flag.ANSWERED, true); } catch (Exception ignored) { }
-                        countReply(p, from);
-                        replied++;
-                        log(c, "Email auto-reply answered " + from + ": " + subject,
-                                "From: " + from + "\nSubject: " + subject + (AgentLevels.showInHistory && !lr.label.isEmpty() ? "\nAgent level: " + lr.label : "")
-                                        + "\n\nTheir email:\n" + clip(body, 1500) + "\n\nCallVars replied:\n" + reply);
-                    } catch (Exception ex) {
-                        failed++;                                       // left unread; tried again next check
-                        lastFail = describe(c, ex);
-                        log(c, "Email auto-reply couldn't answer " + from + ": " + safe(c, ex), null);
-                    }
-                }
-                inbox.close(false);
-            } finally {
-                try { store.close(); } catch (Exception ignored) { }
-            }
-            String summary = "Replied " + replied + ", skipped " + skipped + (limited > 0 ? ", rate-limited " + limited : "")
-                    + (failed > 0 ? ", failed " + failed + " (" + lastFail + ")" : "") + (capHit ? " (daily limit of " + PER_DAY + " reached)" : "");
-            if (manual && replied + skipped + limited + failed == 0)
-                summary += ". Nothing new: only UNREAD mail that arrived after auto-reply was turned on ("
-                        + new SimpleDateFormat("MMM d, h:mm a", Locale.US).format(new Date(since)) + ") is answered; mail already opened in Gmail is left alone.";
-            if (manual && !on(c)) summary += " Auto-reply itself is OFF: turn the switch on and Save for it to run every 15 minutes.";
-            record(c, summary);
-            MicDoctor.log("Email auto-reply check: " + summary);
-            return summary;
+            return EmailMonitor.runAll(c, manual);
         }
     }
 
@@ -349,7 +241,7 @@ final class EmailAutoReply {
 
     private static String today() { return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date()); }
 
-    private static boolean dayAllows(SharedPreferences p) {
+    static boolean dayAllows(SharedPreferences p) {
         if (!today().equals(p.getString(PREF_DAY, ""))) return true;
         return p.getInt(PREF_DAY_COUNT, 0) < PER_DAY;
     }
@@ -358,12 +250,12 @@ final class EmailAutoReply {
         try { return new JSONObject(p.getString(PREF_SENDERS, "{}")); } catch (Exception e) { return new JSONObject(); }
     }
 
-    private static boolean senderAllows(SharedPreferences p, String from) {
+    static boolean senderAllows(SharedPreferences p, String from) {
         long last = senders(p).optLong(from, 0);
         return System.currentTimeMillis() - last >= PER_SENDER_MS;
     }
 
-    private static void countReply(SharedPreferences p, String from) {
+    static void countReply(SharedPreferences p, String from) {
         String day = today();
         int n = day.equals(p.getString(PREF_DAY, "")) ? p.getInt(PREF_DAY_COUNT, 0) : 0;
         JSONObject s = senders(p);
@@ -482,6 +374,8 @@ final class EmailAutoReply {
         if (!pw.isEmpty()) s = s.replace(pw, "[redacted]");
         return MicDoctor.redactSaved(c, Ui.clip(s, 300));
     }
+
+    static void logHistory(Context c, String line, String historyText) { log(c, line, historyText); }
 
     /** Diagnostics line always; History entry when there's something to show (never the password). */
     private static void log(Context c, String line, String historyText) {

@@ -337,6 +337,12 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
     /** Wake word, "Tap to talk", "Tap to resume listening", or the phone's assistant gesture (ACTION_ASSIST / VOICE_COMMAND). */
     private void handleLaunch(Intent i) {
         if (i == null || live == null) return;
+        // 4.4.22: an email notification (or the chat's email_inboxes tool) opens Settings > Email.
+        if (i.getBooleanExtra(EmailScreen.EXTRA_OPEN, false)) {
+            i.removeExtra(EmailScreen.EXTRA_OPEN);
+            getWindow().getDecorView().post(() -> { if (!isFinishing()) EmailScreen.open(this); });
+            return;
+        }
         String act = i.getAction();
         // 3.9: "Share to Call_Vars" (photos and videos, for example from the AIXcore glasses app), forwarded by ShareActivity.
         if (Intent.ACTION_SEND.equals(act) || Intent.ACTION_SEND_MULTIPLE.equals(act)) {
@@ -481,7 +487,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         switch (tool) {
             case "get_weather": return "Checking the weather...";
             case "list_calendar_events": case "create_calendar_event": return "Looking at your calendar...";
-            case "list_emails": case "send_email": return "Checking your email...";
+            case "list_emails": case "send_email": case "email_inboxes": return "Checking your email...";
             case "github": return "On GitHub...";
             case "show_code": return "Writing code...";
             case "call_vars_solve": return "Solving with Call_Vars...";
@@ -1098,6 +1104,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (KeyVault.onActivityResult(this, request, result, data, this::recreate)) return;   // 4.4.1 key backup / restore / import
+        if (EmailOAuth.onActivityResult(this, request, result, data)) return;                 // 4.4.22 Gmail sign-in for email accounts
         if (features != null && features.onActivityResult(request, result, data)) return;
         if (result == RESULT_OK && data != null && request >= ADD_IMAGE && request <= ADD_FILE) { handleShared(request, data); return; }
         if (result != RESULT_OK || data == null || data.getData() == null) return;

@@ -25,8 +25,8 @@ android {
         applicationId 'com.snjackson.callvars'
         minSdk 26
         targetSdk 36
-        versionCode 43
-        versionName '4.4.21'
+        versionCode 44
+        versionName '4.4.22'
         externalNativeBuild {
             cmake { cppFlags '-std=c++17' }
         }
@@ -85,6 +85,8 @@ dependencies {
     implementation 'androidx.activity:activity:1.9.3'
     // 4.4.11: YouTube linking with the Google account already on the phone (Identity Authorization API, no web sign-in).
     implementation 'com.google.android.gms:play-services-auth:21.3.0'
+    // 4.4.22: unit tests for email provider detection and the reply rules (plain JVM).
+    testImplementation 'junit:junit:4.13.2'
 }
 
 // ---------- 4.4.9 "teach him his code": build-time code map + bundled brain seed (fail-safe) ----------

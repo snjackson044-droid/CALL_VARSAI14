@@ -182,8 +182,14 @@ final class SelfKnowledge {
                 + "work on their repos right away"));
         boolean mail = !prefs.getString("mail_user", "").trim().isEmpty() && !Secrets.get(c, Secrets.MAIL_PASS).trim().isEmpty();
         s.add("Email: " + (mail ? "set up (read inbox, send with a yes)" : "not set up yet (Settings: email address and app password)"));
-        boolean ar = prefs.getBoolean(EmailAutoReply.PREF_ON, false);
-        s.add("Email auto-reply: " + (ar ? "on" : "off") + " (it answers incoming email for the user; they control it in Settings)");
+        // 4.4.22: every inbox he added (Settings > Email); details with the email_inboxes tool.
+        int inboxes = 0, watched = 0, auto = 0;
+        try {
+            for (EmailAccounts.Acct x : EmailAccounts.all(c)) { inboxes++; if (x.enabled) watched++; if (x.enabled && x.autoReply) auto++; }
+        } catch (Exception ignored) { }
+        s.add("Email inboxes (4.4.22): " + inboxes + " added, " + watched + " watched, " + auto + " on Auto-reply (the rest Just tell me). "
+                + "You watch Gmail, Outlook, Yahoo, AOL and any IMAP inbox, tell him about new email from real people and, with "
+                + "Auto-reply on, answer in the thread. Use the email_inboxes tool for status, or action open to add or change one");
         s.add("Answer my chats (4.4.14): " + (ChatReply.disclosed(c) && ChatReply.accessGranted(c) && ChatReply.masterOn(c)
                 ? (ChatReply.paused(c) ? "paused" : "on") : "off") + " (you answer his WhatsApp, Telegram, Slack, TextNow, MeetMe and "
                 + "Zoom chats through their notifications; he sets it up in Settings > Answer my chats and pauses it in History)");
@@ -199,7 +205,7 @@ final class SelfKnowledge {
     private static int stateHash(Context c, SharedPreferences prefs) {
         return (Secrets.get(c, Secrets.GITHUB_TOKEN).trim().isEmpty() ? 1 : 0)
                 + (prefs.getString("mail_user", "").isEmpty() ? 2 : 0)
-                + (prefs.getBoolean(EmailAutoReply.PREF_ON, false) ? 4 : 0)
+                + (EmailAutoReply.on(c) ? 4 : 0)
                 + (prefs.getBoolean("auto_github", false) ? 8 : 0)
                 + (prefs.getBoolean("auto_email", false) ? 16 : 0)
                 + (prefs.getBoolean("auto_calendar", false) ? 32 : 0)

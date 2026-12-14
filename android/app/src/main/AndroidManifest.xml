@@ -161,6 +161,22 @@
             </intent-filter>
         </activity>
 
+        <!-- 4.4.22: Microsoft's sign-in page returns here for Outlook/Hotmail email accounts (OAuth, PKCE). Invisible. -->
+        <activity
+            android:name=".OAuthRedirectActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.snjackson.callvars" android:host="outlook-auth" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".ListenService"
             android:exported="false"

@@ -6,7 +6,7 @@ import androidx.annotation.NonNull;
 import androidx.work.Worker;
 import androidx.work.WorkerParameters;
 
-/** 4.4.5: WorkManager job, every 15 minutes while Email auto-reply is on: answers new email with the AI. */
+/** 4.4.5: WorkManager job, every 15 minutes. 4.4.22: checks every switched-on inbox (EmailMonitor): tells or replies. */
 public final class EmailAutoReplyWorker extends Worker {
     public EmailAutoReplyWorker(@NonNull Context c, @NonNull WorkerParameters p) { super(c, p); }
 
@@ -16,8 +16,8 @@ public final class EmailAutoReplyWorker extends Worker {
         try {
             EmailAutoReply.runOnce(c, false);
         } catch (Exception e) {
-            MicDoctor.log("Email auto-reply check failed: " + EmailAutoReply.safe(c, e));
-            EmailAutoReply.record(c, EmailAutoReply.describe(c, e));   // shown in Settings, Email auto-reply
+            MicDoctor.log("Email check failed: " + EmailAutoReply.safe(c, e));
+            EmailAutoReply.record(c, "Couldn't check: " + EmailAutoReply.safe(c, e));   // shown in Settings, Email
         }
         return Result.success();   // the next periodic run is the retry
     }
