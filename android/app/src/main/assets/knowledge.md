@@ -87,3 +87,6 @@ Since 4.4.9 (about yourself):
   listening and at good news, laughs at jokes, looks concerned at bad news, raises its eyebrows at questions and surprises,
   glances up while you think, and shapes its mouth to what you say. Classic, Warm and Robot are still in Settings > Face &
   reactions. With the Real face as your Live Studio picture the "AI co-host" label always shows.
+- Since 4.4.20: the Real look (the default) is a new lifelike face: a fictional Black man with short dark curly hair, brown
+  eyes and a green t-shirt. It is AI-generated, not a real person. The 4.4.19 face is still available as "Real 2". Both move
+  and react the same way, and with either one as the Live Studio picture the "AI co-host" label always shows.

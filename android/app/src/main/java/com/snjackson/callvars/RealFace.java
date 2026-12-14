@@ -14,6 +14,8 @@ import java.io.InputStream;
 import java.util.Random;
 
 /**
+ * 4.4.20: two lifelike looks share this code, each with its own layers: Real (a fictional Black man, assets/realface_warm,
+ * the default) and Real 2 (the 4.4.19 face, assets/realface). Both are AI-generated, not real people.
  * 4.4.19: the "Real" look. A photoreal portrait of a fictional man (AI-generated, not a real person) that moves and carries
  * expressions. It is built from small photo layers in assets/realface: the full portrait, eye/brow layers (blink, half
  * blink, raised brows, concern, thinking glance, surprised, laughing, smiling eyes) and mouth layers (neutral, soft smile,
@@ -37,53 +39,73 @@ final class RealFace {
     static final int L_NEUTRAL = 0, L_SOFT = 1, L_SMILE = 2, L_AH = 3, L_AAH = 4, L_OH = 5, L_EE = 6, L_MM = 7, L_FV = 8,
             L_LAUGH = 9, L_SURPRISED = 10, L_CONCERN = 11;
 
-    private static volatile boolean loaded, loading;
-    private static Bitmap base;
-    private static final Bitmap[] up = new Bitmap[UPPER.length], lo = new Bitmap[LOWER.length];
-    private static final int[] upX = new int[UPPER.length], upY = new int[UPPER.length], loX = new int[LOWER.length], loY = new int[LOWER.length];
-    private static int W = 576, H = 715;
-    private static int bgTop = 0xFF0B1230, bgBottom = 0xFF1B2050;
+    /** 4.4.20: one set of photo layers per lifelike look: "realface_warm" (Real, the default) and "realface" (Real 2, the 4.4.19 face). */
+    static final String DIR_REAL = "realface_warm", DIR_REAL2 = "realface";
+    private static volatile Context appCtx;
 
-    /** Starts decoding the layers in the background (once). */
+    /** The decoded layers of one lifelike face (decoded once, in the background, on first use). */
+    private static final class Set {
+        final String dir;
+        volatile boolean loaded, loading;
+        Bitmap base;
+        final Bitmap[] up = new Bitmap[UPPER.length], lo = new Bitmap[LOWER.length];
+        final int[] upX = new int[UPPER.length], upY = new int[UPPER.length], loX = new int[LOWER.length], loY = new int[LOWER.length];
+        int w = 576, h = 715;
+        int bgTop = 0xFF0B1230, bgBottom = 0xFF1B2050;
+        float cy = 0.36f;   // face centre, as a fraction of the height (for the bending grid)
+        Set(String dir) { this.dir = dir; }
+
+        synchronized void load(Context c) {
+            if (loaded || loading || c == null) return;
+            loading = true;
+            Context app = c.getApplicationContext();
+            new Thread(() -> {
+                try {
+                    JSONObject meta = new JSONObject(read(app, dir + "/meta.json"));
+                    w = meta.getInt("w");
+                    h = meta.getInt("h");
+                    cy = (float) meta.optDouble("cy", 0.36);
+                    BitmapFactory.Options o = new BitmapFactory.Options();
+                    o.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                    o.inScaled = false;
+                    Bitmap b = decode(app, dir + "/base.webp", o);
+                    JSONObject u = meta.getJSONObject("upper"), l = meta.getJSONObject("lower");
+                    for (int i = 0; i < UPPER.length; i++) {
+                        JSONObject e = u.getJSONObject(UPPER[i]);
+                        up[i] = decode(app, dir + "/" + e.getString("file"), o);
+                        upX[i] = e.getInt("x");
+                        upY[i] = e.getInt("y");
+                    }
+                    for (int i = 0; i < LOWER.length; i++) {
+                        JSONObject e = l.getJSONObject(LOWER[i]);
+                        lo[i] = decode(app, dir + "/" + e.getString("file"), o);
+                        loX[i] = e.getInt("x");
+                        loY[i] = e.getInt("y");
+                    }
+                    bgTop = b.getPixel(6, 6);
+                    bgBottom = b.getPixel(6, Math.min(b.getHeight() - 1, (int) (b.getHeight() * 0.62f)));
+                    base = b;
+                    loaded = true;
+                } catch (Throwable t) {
+                    MicDoctor.log("Real face could not load (" + t.getClass().getSimpleName() + ")");
+                } finally {
+                    loading = false;
+                }
+            }, "RealFaceLoad").start();
+        }
+    }
+    private static final Set REAL_SET = new Set(DIR_REAL), REAL2_SET = new Set(DIR_REAL2);
+    private static Set setFor(String dir) { return DIR_REAL2.equals(dir) ? REAL2_SET : REAL_SET; }
+
+    /** Remembers the app and starts decoding the layers of the look in use (once). */
     static void ensure(Context c) {
-        if (loaded || loading || c == null) return;
-        loading = true;
-        Context app = c.getApplicationContext();
-        new Thread(() -> {
-            try {
-                JSONObject meta = new JSONObject(read(app, "realface/meta.json"));
-                W = meta.getInt("w");
-                H = meta.getInt("h");
-                BitmapFactory.Options o = new BitmapFactory.Options();
-                o.inPreferredConfig = Bitmap.Config.ARGB_8888;
-                o.inScaled = false;
-                Bitmap b = decode(app, "realface/base.webp", o);
-                JSONObject u = meta.getJSONObject("upper"), l = meta.getJSONObject("lower");
-                for (int i = 0; i < UPPER.length; i++) {
-                    JSONObject e = u.getJSONObject(UPPER[i]);
-                    up[i] = decode(app, "realface/" + e.getString("file"), o);
-                    upX[i] = e.getInt("x");
-                    upY[i] = e.getInt("y");
-                }
-                for (int i = 0; i < LOWER.length; i++) {
-                    JSONObject e = l.getJSONObject(LOWER[i]);
-                    lo[i] = decode(app, "realface/" + e.getString("file"), o);
-                    loX[i] = e.getInt("x");
-                    loY[i] = e.getInt("y");
-                }
-                bgTop = b.getPixel(6, 6);
-                bgBottom = b.getPixel(6, Math.min(b.getHeight() - 1, (int) (b.getHeight() * 0.62f)));
-                base = b;
-                loaded = true;
-            } catch (Throwable t) {
-                MicDoctor.log("Real face could not load (" + t.getClass().getSimpleName() + ")");
-            } finally {
-                loading = false;
-            }
-        }, "RealFaceLoad").start();
+        if (c == null) return;
+        appCtx = c.getApplicationContext();
+        if (FaceSettings.look == FaceSettings.REAL2) REAL2_SET.load(appCtx);
+        else if (FaceSettings.look == FaceSettings.REAL) REAL_SET.load(appCtx);
     }
 
-    static boolean ready() { return loaded; }
+    static boolean ready() { return REAL_SET.loaded; }
 
     private static String read(Context c, String path) throws Exception {
         try (InputStream in = c.getAssets().open(path)) {
@@ -101,6 +123,31 @@ final class RealFace {
             if (b == null) throw new IllegalStateException(path);
             return b;
         }
+    }
+
+    // ---- this face's layers (bound from its Set once loaded) ----
+    private final Set set;
+    final String dir;
+    private Bitmap base;
+    private Bitmap[] up, lo;
+    private int[] upX, upY, loX, loY;
+    private int W = 576, H = 715;
+    private int bgTop, bgBottom;
+    private float cy = 0.36f;
+
+    RealFace(String dir) {
+        this.dir = dir;
+        set = setFor(dir);
+        set.load(appCtx);
+    }
+
+    private boolean bind() {
+        if (base != null) return true;
+        if (!set.loaded) { set.load(appCtx); return false; }
+        up = set.up; lo = set.lo; upX = set.upX; upY = set.upY; loX = set.loX; loY = set.loY;
+        W = set.w; H = set.h; bgTop = set.bgTop; bgBottom = set.bgBottom; cy = set.cy;
+        base = set.base;
+        return true;
     }
 
     // ---- per-instance animation state ----
@@ -129,7 +176,7 @@ final class RealFace {
 
     /** Draws into 0,0,w,h. Returns false (draws nothing) until the layers are loaded. */
     boolean draw(Canvas c, int w, int h) {
-        if (!loaded || w <= 0 || h <= 0) return false;
+        if (w <= 0 || h <= 0 || !bind()) return false;
         long now = FaceBus.now();
         float dt = last == 0 ? 33 : Math.min(100, now - last);
         last = now;
@@ -358,11 +405,27 @@ final class RealFace {
         layerPaint.setAlpha(255);
         compC.drawBitmap(base, 0, 0, null);
         // expressions: a normalised mix (the portrait keeps whatever weight is left), drawn smallest first
-        blend(uw, up, upX, upY, 2, UPPER.length);
+        blend(eyeWeights(), up, upX, upY, 2, UPPER.length);
         blend(lw, lo, loX, loY, 0, LOWER.length);
         // blinks go on top so the eyes really close whatever the brows are doing
         if (uw[U_HALF] > 0.01f) drawLayer(up[U_HALF], upX[U_HALF], upY[U_HALF], uw[U_HALF] * (1 - uw[U_BLINK]));
         if (uw[U_BLINK] > 0.01f) drawLayer(up[U_BLINK], upX[U_BLINK], upY[U_BLINK], uw[U_BLINK]);
+    }
+
+    private final float[] ue = new float[UPPER.length];
+
+    /** 4.4.20: eye and brow layers point the eyes or put the brows in different places, so a half-and-half mix shows two
+     *  faint irises or two grey brows (most visible with dark eyes and brows). The glance snaps across quickly (as real eyes
+     *  do) and pushes the other eye layers aside; brow layers spend less time half mixed. */
+    private float[] eyeWeights() {
+        System.arraycopy(uw, 0, ue, 0, uw.length);
+        float th = smooth(0.25f, 0.5f, uw[U_THINK]);
+        ue[U_THINK] = th;
+        ue[U_BROWS] = smooth(0.12f, 0.62f, uw[U_BROWS]);
+        ue[U_SURPRISED] = smooth(0.12f, 0.62f, uw[U_SURPRISED]);
+        ue[U_CONCERN] = smooth(0.12f, 0.62f, uw[U_CONCERN]);
+        if (th > 0) for (int i = 2; i < ue.length; i++) if (i != U_THINK) ue[i] *= 1f - th;
+        return ue;
     }
 
     private void blend(float[] w, Bitmap[] bm, int[] xs, int[] ys, int from, int to) {
@@ -419,8 +482,8 @@ final class RealFace {
         float breath = (float) Math.sin(t * 2 * Math.PI / 4.2);
         float zoom = 1f + 0.004f * breath + 0.022f * lean;
         double ang = Math.toRadians(tilt);
-        float pivX = 0.5f * W, pivY = 0.66f * H;
-        float zx = 0.5f * W, zy = 0.42f * H;
+        float pivX = 0.5f * W, pivY = (cy + 0.30f) * H;
+        float zx = 0.5f * W, zy = (cy + 0.06f) * H;
 
         int k = 0;
         for (int j = 0; j <= MH; j++) {
@@ -428,7 +491,7 @@ final class RealFace {
             for (int i = 0; i <= MW; i++) {
                 float u = i / (float) MW;
                 float x = u * W, y = v * H;
-                float du = (u - 0.5f) / 0.30f, dv = (v - 0.36f) / 0.32f;
+                float du = (u - 0.5f) / 0.30f, dv = (v - cy) / 0.32f;
                 float d = (float) Math.sqrt(du * du + dv * dv);
                 float pin = smooth(0f, 0.12f, u) * smooth(0f, 0.12f, 1 - u) * smooth(0f, 0.06f, v) * smooth(0f, 0.08f, 1 - v);
                 float head = smooth(1.35f, 0.7f, d) * pin;

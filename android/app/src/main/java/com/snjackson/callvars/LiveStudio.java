@@ -1115,7 +1115,7 @@ final class LiveStudio implements LiveChat.Listener {
             prefs.edit().putString("live_title", video.title).putString("live_subtitle", video.subtitle).putString("live_brb", video.brbText).apply();
         })));
         Switch disc = sw(form, "\"AI co-host\" label on stream (recommended)", video.disclosure);
-        if (FaceSettings.realOnStream()) Ui.note(form, "The Real face is his picture, so the AI label stays on the stream even if you turn this off.");
+        if (FaceSettings.realOnStream()) Ui.note(form, "A lifelike face (Real or Real 2) is his picture, so the AI label stays on the stream even if you turn this off.");
         disc.setOnCheckedChangeListener((b, on) -> {
             if (!on) new AlertDialog.Builder(a).setTitle("Turn off the AI label?").setMessage("TikTok, YouTube, Instagram/Facebook and others require "
                     + "labeling realistic AI-generated content. Keep it on unless your stream already discloses it another way.")

@@ -1,5 +1,12 @@
 {
   "versions": [
+    {"version": "4.4.20", "date": "2026-12-14", "changes": [
+      "A new Real face",
+      "The Real look is now a Black man with short curly hair in a green t-shirt, and it's the default again after this update. It's an AI-generated face, not a real person",
+      "He moves and reacts just like before: nods, blinks, smiles, laughs, looks concerned or surprised, and shapes his mouth to what he says",
+      "The face from 4.4.19 is still there as Real 2, next to Classic, Warm and Robot in Settings > Face & reactions. Pick any of them and it stays picked",
+      "With Real or Real 2 as his picture on a stream, the \u201CAI co-host\u201D label always shows"
+    ]},
     {"version": "4.4.19", "date": "2026-12-14", "changes": [
       "A more lifelike face",
       "The face now has a Real look, and it's the new default. It looks like a real man, but it's an AI-generated face, not a real person",

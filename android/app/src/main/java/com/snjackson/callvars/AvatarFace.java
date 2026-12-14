@@ -58,14 +58,15 @@ final class AvatarFace {
     /** Draws the face into the rectangle 0,0,w,h of the canvas. Safe on any thread that owns the canvas. */
     void draw(Canvas c, int w, int h) {
         if (w <= 0 || h <= 0) return;
-        if (FaceSettings.look == FaceSettings.REAL) {   // 4.4.19: Real look (falls back to Classic until its layers are loaded)
-            if (real == null) real = new RealFace();
+        if (FaceSettings.isReal(FaceSettings.look)) {   // 4.4.19/4.4.20: Real or Real 2 (falls back to Classic until its layers are loaded)
+            String dir = FaceSettings.look == FaceSettings.REAL2 ? RealFace.DIR_REAL2 : RealFace.DIR_REAL;
+            if (real == null || !real.dir.equals(dir)) real = new RealFace(dir);
             if (real.draw(c, w, h)) return;
         }
         long now = FaceBus.now();
         float dt = last == 0 ? 16 : Math.min(100, now - last);
         last = now;
-        int look = FaceSettings.look == FaceSettings.REAL ? 0 : Math.max(0, Math.min(2, FaceSettings.look));
+        int look = FaceSettings.isReal(FaceSettings.look) ? 0 : Math.max(0, Math.min(2, FaceSettings.look));
         int mood = FaceBus.mood;
         if (mood == FaceBus.INTERRUPTED && now - FaceBus.interruptedAt >= 2500) mood = FaceBus.LISTENING;
         float t = now / 1000f;
