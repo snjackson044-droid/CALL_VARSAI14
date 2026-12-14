@@ -26,6 +26,9 @@ final class FaceScreen {
         String name();
     }
 
+    /** 4.4.21: the live face is the main face on the call screen, so the small bubble is not shown. */
+    static volatile boolean mainIsLive = true;
+
     private static java.lang.ref.WeakReference<FaceScreen> current = new java.lang.ref.WeakReference<>(null);
 
     private final Activity a;
@@ -128,7 +131,7 @@ final class FaceScreen {
     };
 
     private void refresh() {
-        boolean showBubble = !open && FaceSettings.on && FaceSettings.inCalls && FaceBus.callActive;
+        boolean showBubble = !open && !mainIsLive && FaceSettings.on && FaceSettings.inCalls && FaceBus.callActive;
         int bv = showBubble ? View.VISIBLE : View.GONE;
         if (bubble.getVisibility() != bv) bubble.setVisibility(bv);
         if (!open) return;

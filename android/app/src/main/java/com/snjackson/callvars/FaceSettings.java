@@ -78,7 +78,7 @@ final class FaceSettings {
             lookBtns[j] = Ui.pill(a, LOOKS[i], i == REAL ? 0xFF34C759 : i == REAL2 ? 0xFF30B0C7 : i == 2 ? 0xFF5856D6 : i == 1 ? 0xFFFF9500 : 0xFF2D7FF9);
         }
         form.addView(Ui.buttonRow(a, lookBtns));
-        Switch callSw = toggle(form, "Small face on the call screen during a conversation", inCalls);
+        Switch callSw = toggle(form, "Small face on the call screen when my own photo or video is the main face", inCalls);
         Switch streamSw = toggle(form, "Use the animated face as his picture in Live Studio", onStream);
         Ui.note(form, "With Real or Real 2 on a stream, the \u201CAI co-host\u201D label always shows, so viewers know it's an AI face.");
         form.addView(Ui.buttonRow(a, Ui.pill(a, "Open the Face screen", 0xFF34C759, v -> FaceScreen.openCurrent())));
@@ -117,7 +117,7 @@ final class FaceSettings {
         };
         for (int j = 0; j < LOOK_ORDER.length; j++) {
             int k = LOOK_ORDER[j];
-            lookBtns[j].setOnClickListener(v -> { p.edit().putInt("face2_look", k).apply(); save.run(); });
+            lookBtns[j].setOnClickListener(v -> { p.edit().putInt("face2_look", k).putBoolean("main_live", true).apply(); save.run(); });   // 4.4.21: also the main face
         }
         for (int i = 0; i < REACTION_LEVELS.length; i++) {
             int k = i;

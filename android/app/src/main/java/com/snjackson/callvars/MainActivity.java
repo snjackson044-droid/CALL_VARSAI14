@@ -45,6 +45,8 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
     private SharedPreferences prefs;
     private FaceView photoFace;
     private FaceVideoView videoFace;
+    private AvatarView mainFace;   // 4.4.21: the live animated face is the main full-screen face
+    private boolean mainLive = true;
     private FaceScreen faceScreen;   // 4.4.18
     private boolean useVideo;
     private SelfView self;
@@ -91,13 +93,17 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         root.addView(photoFace, new FrameLayout.LayoutParams(-1, -1));
         videoFace = new FaceVideoView(this);
         root.addView(videoFace, new FrameLayout.LayoutParams(-1, -1));
+        // 4.4.21: the main face is the live animated face (Real by default, the look picked in Face), full screen.
+        mainFace = new AvatarView(this);
+        mainFace.setContentDescription("His animated face");
+        root.addView(mainFace, new FrameLayout.LayoutParams(-1, -1));
 
         // Top bar: name and status.
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.VERTICAL);
         top.setPadding(dp(18), dp(14), dp(18), dp(24));
         top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xAA000000, 0x00000000}));
+                new int[]{0xB0000000, 0x00000000}));
         nameLabel = text(22, true);
         status = text(14, false);
         status.setAlpha(0.85f);
@@ -688,7 +694,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         AgentLevels.section(this, form, prefs);
         // 4.4.18: Face & reactions (the old "little reactions" switch above is replaced by its Off / Light / Normal).
         bc.setVisibility(View.GONE);
-        FaceSettings.section(this, form, prefs, () -> bc.setChecked(FaceSettings.reactions != FaceSettings.OFF));
+        FaceSettings.section(this, form, prefs, () -> { bc.setChecked(FaceSettings.reactions != FaceSettings.OFF); if (prefs.getBoolean("main_live", true) != mainLive) loadFace(); else mainFace.invalidate(); });
 
         // Volume
         header(form, "Volume");
@@ -1003,47 +1009,62 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
     private File clip(String name) { return new File(getFilesDir(), name); }
 
     private void loadFace() {
-        photoFace.setEffects(prefs.getBoolean("face_fx", true));
-        if (prefs.getBoolean("face_3d", true)) {   // 4.2: the built-in 3D character is the default face
+        // 4.4.21: the live animated face is the main face. Once, on the first start of 4.4.21, it replaces whatever was
+        // there (the old 3D portrait, a photo or video); the user's own photo/video can still be picked again in Face.
+        if (!prefs.getBoolean("main_live_421", false))
+            prefs.edit().putBoolean("main_live", true).putBoolean("main_live_421", true).apply();
+        mainLive = prefs.getBoolean("main_live", true);
+        FaceScreen.mainIsLive = mainLive;
+        if (mainLive) {
             useVideo = false;
             videoFace.setVisibility(View.GONE);
-            photoFace.setVisibility(View.VISIBLE);
-            try { photoFace.setPreset3D(android.graphics.BitmapFactory.decodeResource(getResources(), R.drawable.avatar3d)); }
-            catch (Throwable ignored) { }
+            photoFace.setVisibility(View.GONE);
+            photoFace.setPhoto(null);
+            mainFace.setVisibility(View.VISIBLE);
             return;
         }
+        mainFace.setVisibility(View.GONE);
+        photoFace.setEffects(prefs.getBoolean("face_fx", true));
         useVideo = videoFace.load(clip("listen.mp4"), clip("talk.mp4"));
         videoFace.setVisibility(useVideo ? View.VISIBLE : View.GONE);
         photoFace.setVisibility(useVideo ? View.GONE : View.VISIBLE);
         File photo = clip("face.jpg");
         if (!useVideo && photo.exists()) photoFace.setPhoto(decode(photo.getPath()));
-        else if (!useVideo) photoFace.setPhoto(null);
+        else if (!useVideo) { mainLive = true; FaceScreen.mainIsLive = true; photoFace.setVisibility(View.GONE); mainFace.setVisibility(View.VISIBLE); }
+    }
+
+    /** 4.4.21: picks the look of the live main face (same setting as Settings > Face & reactions). */
+    private void useLook(int look) {
+        prefs.edit().putInt("face2_look", look).putBoolean("face2_on", true).putBoolean("main_live", true).apply();
+        FaceSettings.load(prefs);
+        loadFace();
+        mainFace.invalidate();
+        status("Face: " + FaceSettings.LOOKS[look]);
     }
 
     private void faceMenu() {
-        String[] items = {
-                "Record listening clip (10 sec: look at the camera, relaxed, nod a little, blink, mouth closed)",
-                "Record talking clip (10 sec: talk naturally to the camera about anything)",
-                "Pick listening clip from gallery",
-                "Pick talking clip from gallery",
-                "Use a photo instead",
-                "Remove video face",
-                "Use the 3D character",
-                prefs.getBoolean("face_fx", true) ? "Turn 3D motion + VFX off" : "Turn 3D motion + VFX on"};
-        new AlertDialog.Builder(this).setTitle("Live face").setItems(items, (d, which) -> {
-            if (which == 0) recordClip(CLIP_LISTEN);
-            else if (which == 1) recordClip(CLIP_TALK);
-            else if (which == 2) pickClip(CLIP_LISTEN);
-            else if (which == 3) pickClip(CLIP_TALK);
-            else if (which == 6) { prefs.edit().putBoolean("face_3d", true).apply(); loadFace(); }
-            else if (which == 7) { prefs.edit().putBoolean("face_fx", !prefs.getBoolean("face_fx", true)).apply(); loadFace(); }
-            else if (which == 4) {
-                startActivityForResult(PhotoPicker.intent(this, PhotoPicker.IMAGES, 1), PICK_PHOTO);   // 4.4.3: system photo picker
-            } else {
-                clip("listen.mp4").delete();
-                clip("talk.mp4").delete();
-                loadFace();
-            }
+        int[] looks = {FaceSettings.REAL, FaceSettings.REAL2, 0, 1, 2};
+        String[] items = new String[looks.length + 6];
+        for (int i = 0; i < looks.length; i++) {
+            int l = looks[i];
+            items[i] = FaceSettings.LOOKS[l] + (l == FaceSettings.REAL ? " (default)" : "")
+                    + (mainLive && FaceSettings.look == l ? "  \u2713" : "");
+        }
+        int n = looks.length;
+        items[n] = "Record my listening clip (10 sec: look at the camera, relaxed, nod a little, blink, mouth closed)";
+        items[n + 1] = "Record my talking clip (10 sec: talk naturally to the camera about anything)";
+        items[n + 2] = "Pick my listening clip from gallery";
+        items[n + 3] = "Pick my talking clip from gallery";
+        items[n + 4] = "Use my own photo";
+        items[n + 5] = "Face & reactions settings";
+        new AlertDialog.Builder(this).setTitle("Main face").setItems(items, (d, which) -> {
+            if (which < n) useLook(looks[which]);
+            else if (which == n) recordClip(CLIP_LISTEN);
+            else if (which == n + 1) recordClip(CLIP_TALK);
+            else if (which == n + 2) pickClip(CLIP_LISTEN);
+            else if (which == n + 3) pickClip(CLIP_TALK);
+            else if (which == n + 4) startActivityForResult(PhotoPicker.intent(this, PhotoPicker.IMAGES, 1), PICK_PHOTO);   // 4.4.3: system photo picker
+            else settings();
         }).show();
     }
 
@@ -1083,7 +1104,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         String target = request == PICK_PHOTO ? "face.jpg" : request == CLIP_LISTEN ? "listen.mp4" : request == CLIP_TALK ? "talk.mp4" : null;
         if (target == null) return;
         if (!copy(data.getData(), clip(target))) { status("Couldn't open that file"); return; }
-        prefs.edit().putBoolean("face_3d", false).apply();   // 4.2: their own face replaces the 3D character
+        prefs.edit().putBoolean("face_3d", false).putBoolean("main_live", false).apply();   // 4.4.21: their own photo/video replaces the live face
         if (request == PICK_PHOTO) {
             clip("listen.mp4").delete();
             clip("talk.mp4").delete();
@@ -2102,7 +2123,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
     @Override
     public Bitmap faceFrame(int w, int h) {
         if (w <= 0 || h <= 0) return null;
-        if (FaceSettings.on && FaceSettings.onStream) {   // 4.4.18: the animated face as his picture on the stream
+        if (mainLive || (FaceSettings.on && FaceSettings.onStream)) {   // 4.4.21: the live main face too   // 4.4.18: the animated face as his picture on the stream
             if (streamFace == null) streamFace = new AvatarFace();
             RealFace.ensure(this);   // 4.4.19
             Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);

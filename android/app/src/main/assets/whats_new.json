@@ -1,5 +1,8 @@
 {
   "versions": [
+    {"version": "4.4.21", "date": "2026-12-14", "changes": [
+      "The main screen face is now the live, animated face."
+    ]},
     {"version": "4.4.20", "date": "2026-12-14", "changes": [
       "A new Real face",
       "The Real look is now a Black man with short curly hair in a green t-shirt, and it's the default again after this update. It's an AI-generated face, not a real person",
