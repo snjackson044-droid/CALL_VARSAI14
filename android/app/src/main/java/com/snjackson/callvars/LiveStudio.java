@@ -700,7 +700,15 @@ final class LiveStudio implements LiveChat.Listener {
                 for (int i = 0; i < cands.size(); i++)
                     u.append(i).append(". [").append(cands.get(i).c.platform).append("] ").append(Ui.clip(cands.get(i).c.user, 40))
                             .append(": ").append(Ui.clip(cands.get(i).c.text, 300)).append("\n");
-                String raw = host.ai().complete(answerSystem(), u.toString());
+                // 4.4.17: viewers write in slang and shorthand; the main model (gpt-4o) with the understanding block reads them.
+                AiClient lai = host.ai();
+                AgentLevels.Route lr = new AgentLevels.Route();
+                lr.level = lr.wanted = Math.min(AgentLevels.MAIN, AgentLevels.maxLevel());
+                lr.domain = "";
+                lr.why = "live comments";
+                String lm = AgentLevels.modelFor(lai, lr.level);
+                AgentLevels.logLevel("live comments", lr, lm, null);
+                String raw = lai.completeWith(lm, answerSystem() + AgentLevels.UNDERSTANDING, u.toString(), 500, 45000, true);
                 JSONObject j = parseJson(raw);
                 JSONArray safe = j.optJSONArray("safe");
                 java.util.Set<Integer> ok = new java.util.HashSet<>();
@@ -798,7 +806,8 @@ final class LiveStudio implements LiveChat.Listener {
                         + "info, never ask viewers for money.";
                 String user = opening ? "Open the show: greet viewers, say what today's stream is about, and invite questions in the chat."
                         : "It's " + mins + " minutes in and chat is quiet. Say the next short segment from the run of show, then invite questions.";
-                String t = ChatLinks.speakable(host.ai().complete(sys, user)).trim();
+                AiClient sai = host.ai();
+                String t = ChatLinks.speakable(sai.completeWith(AgentLevels.modelFor(sai, AgentLevels.MAIN), sys, user, 400, 45000, false)).trim();
                 if (!t.isEmpty() && soloMode) { lastSaid = t; a.runOnUiThread(() -> host.announce(t, false)); }
             } catch (Exception ignored) {
             } finally {

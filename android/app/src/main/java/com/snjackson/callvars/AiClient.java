@@ -81,7 +81,7 @@ final class AiClient {
         systemPrompt = prompt;
     }
 
-    synchronized void reset() { history.clear(); }
+    synchronized void reset() { history.clear(); sttContextText = ""; }
 
     /** 4.0 History: puts a past conversation back (text lines only, newest 40) so he remembers it. who, kind, text. */
     synchronized void restore(List<String[]> lines) {
@@ -92,6 +92,7 @@ final class AiClient {
             if (!"text".equals(l[1]) || l[2] == null || l[2].isEmpty()) continue;
             history.add(msg("You".equals(l[0]) ? "user" : "assistant", ("You".equals(l[0]) || "Agent".equals(l[0]) ? "" : "") + l[2]));
         }
+        sttContextText = "";
     }
 
     Tools tools;
@@ -104,6 +105,35 @@ final class AiClient {
         String response = post(chatUrl, "application/json", body.toString().getBytes(StandardCharsets.UTF_8));
         JSONObject m = new JSONObject(response).getJSONArray("choices").getJSONObject(0).getJSONObject("message");
         return m.isNull("content") ? "" : m.optString("content", "");
+    }
+
+    /**
+     * 4.4.17: a one-off completion on a chosen model with an output limit and a read time limit (the level router, the
+     * Level 4 planner and reviewer, chat and email replies). If the service refuses the model name, the Model field's
+     * model answers instead. json = ask for a JSON object (OpenAI only).
+     */
+    String completeWith(String useModel, String system, String user, int maxTokens, int readTimeoutMs, boolean json) throws Exception {
+        if (offlineNow()) return complete(system, user);
+        String m = useModel == null || useModel.trim().isEmpty() ? model : useModel.trim();
+        JSONArray messages = new JSONArray().put(msg("system", system)).put(msg("user", user));
+        JSONObject body = new JSONObject().put("model", m).put("messages", messages);
+        boolean openai = !gemini() && chatUrl != null && chatUrl.contains("api.openai.com");
+        if (openai && maxTokens > 0) body.put("max_completion_tokens", maxTokens);
+        else if (gemini() && maxTokens > 0) body.put("max_tokens", Math.max(maxTokens, 1024));   // Gemini counts thinking here
+        if (openai && json) body.put("response_format", new JSONObject().put("type", "json_object"));
+        if (openai && json) body.put("temperature", 0);
+        String response;
+        try {
+            response = post(chatUrl, "application/json", body.toString().getBytes(StandardCharsets.UTF_8), key, readTimeoutMs);
+        } catch (Exception e) {
+            String em = String.valueOf(e.getMessage());
+            if (m.equals(model) || !(em.startsWith("HTTP 400") || em.startsWith("HTTP 404"))) throw e;
+            body.put("model", model);
+            body.remove("response_format");
+            response = post(chatUrl, "application/json", body.toString().getBytes(StandardCharsets.UTF_8), key, readTimeoutMs);
+        }
+        JSONObject mm = new JSONObject(response).getJSONArray("choices").getJSONObject(0).getJSONObject("message");
+        return mm.isNull("content") ? "" : mm.optString("content", "");
     }
 
     /** Looks at one picture and answers a question about it. */
@@ -204,7 +234,10 @@ final class AiClient {
         quickText = null;
         if (gemini() && onlineConfigured() && pendingImages.isEmpty() && pendingText.length() == 0 && needsSearch(userText)
                 && !toolTopic(userText) && !toolTopic(recentUserText())) {   // 4.4.9: grounded turns have no tools
-            lastPath = "search";
+            lastPath = "L3 Specialist (lookup), search";
+            lastLevel = "L3 Specialist (lookup)";
+            { AgentLevels.Route g = new AgentLevels.Route(); g.level = g.wanted = AgentLevels.SPECIALIST; g.domain = "lookup";
+              g.why = "time-sensitive, Google Search"; AgentLevels.logLevel(typedTurn ? "typed" : "spoken", g, model, null); }
             slowStep("search");   // 4.4.15: grounded answers don't stream; he says "One sec." while it looks
             try {
                 String grounded = groundedAnswer(userText);
@@ -221,6 +254,12 @@ final class AiClient {
         int mark = history.size();
         int images = pendingImages.size();
         String fullText = pendingText.length() > 0 ? pendingText + userText : userText;
+        // 4.4.17 Agent levels: route this turn (rule hints; the tiny router model only when the rules aren't sure).
+        AgentLevels.Route route = AgentLevels.route(this, said0, unaddressed(previousUserTextBefore()), true);
+        if ((images > 0 || pendingText.length() > 0) && route.level < AgentLevels.MAIN) {   // pictures and files: never the quick model
+            route.level = AgentLevels.MAIN;
+            route.why += ", has attachments";
+        }
         if (images > 0) {
             JSONArray parts = new JSONArray().put(new JSONObject().put("type", "text").put("text", fullText));
             for (JSONObject img : pendingImages) parts.put(img);
@@ -228,11 +267,26 @@ final class AiClient {
         } else history.add(msg("user", fullText));
         pendingImages.clear();
         pendingText.setLength(0);
-        // 4.4.15: a simple spoken question gets a quick answer with no tools attached (smaller request, no tool rounds).
-        // If the model finds it does need a tool, it answers [[TOOLS]] and the same turn goes again with the tools.
-        boolean quick = onText != null && !typedTurn && ResponseSpeed.replyFast && images == 0 && fullText.equals(userText)
-                && simpleSpoken(said0) && !toolTopic(unaddressed(previousUserText()));
-        if (quick) lastPath = "quick, no tools";
+        // 4.4.15 quick turn, 4.4.17 by level: Levels 1 and 2 on a spoken turn get no tools attached (smaller request, no tool
+        // rounds). If the model finds it needs a tool it answers [[TOOLS]] (Level 3, tools); Level 1 answers [[UP]] when the
+        // turn isn't as simple as it looked (Level 2). Typed turns and Reply speed Normal keep every tool, as before.
+        boolean gateable = onText != null && !typedTurn && ResponseSpeed.replyFast && images == 0 && fullText.equals(userText);
+        int level = route.level;
+        boolean quick = gateable && level <= AgentLevels.MAIN;
+        // Level 3: the domain specialist gets that domain's tools (plus a few core ones); [[TOOLS]] widens to every tool.
+        boolean subset = level == AgentLevels.SPECIALIST && !route.domain.isEmpty() && onText != null && tools != null;
+        boolean deepThink = level == AgentLevels.DEEP;
+        String plan = "";
+        if (deepThink) {
+            slowStep("think");   // "One sec." while the planner works
+            plan = AgentLevels.plan(this, recentTranscript(12), said0);
+        }
+        String where = typedTurn ? "typed" : "spoken";
+        AgentLevels.logLevel(where, route, AgentLevels.modelFor(this, level), null);
+        lastLevel = route.label();
+        lastPath = route.label() + (quick ? ", quick, no tools" : "");
+        // Level 4 speaks only after the reviewer has checked the reply, so it isn't streamed.
+        java.util.function.Consumer<String> emit = deepThink ? null : onText;
         try {
             for (int round = 0; round < 16; round++) {
                 JSONArray messages = new JSONArray();
@@ -244,7 +298,9 @@ final class AiClient {
                 // 4.4.15: the clock line (it changes every minute) and the per-turn notes go LAST, so the long, unchanging
                 // start of the instructions is the same on every turn and the AI service can reuse it (prompt caching), which
                 // makes its first words come back sooner. 4.4.14 put the time near the top, so nothing after it was reused.
+                // 4.4.17: the understanding block sits in that unchanging start; the level notes go at the end.
                 messages.put(msg("system", systemPrompt
+                        + AgentLevels.UNDERSTANDING
                         + localeNote()
                         + (tools != null ? tools.agencyNote() : "")
                         + (tools != null ? SelfKnowledge.promptSection(tools) + SelfCode.promptSummary(tools.context())
@@ -253,6 +309,9 @@ final class AiClient {
                         + (brain != null ? brain.promptSection() : "")
                         + (typedTurn ? TYPED_NOTE : ResponseSpeed.promptNote() + SPOKEN_STYLE + SPOKEN_NOTE)
                         + (quick ? QUICK_NOTE : "")
+                        + (quick && level == AgentLevels.QUICK ? AgentLevels.QUICK_LEVEL_NOTE : "")
+                        + (subset ? AgentLevels.specialistNote(route.domain) : "")
+                        + (deepThink && !plan.isEmpty() ? AgentLevels.planNote(plan) : "")
                         + " Right now it is " + now + "."));
                 int from = Math.max(0, history.size() - 40);
                 while (from > 0 && from < history.size() && !"user".equals(history.get(from).optString("role"))) from--;
@@ -270,61 +329,79 @@ final class AiClient {
                 }
                 boolean deep = typedTurn && deepQuestion(userText);
                 String deepModel = deep ? deepModel() : null;
-                String useModel = deepModel != null ? deepModel : ResponseSpeed.chatModel(this);
+                String useModel = deepModel != null ? deepModel : AgentLevels.modelFor(this, level);
                 JSONObject body = new JSONObject().put("model", useModel).put("messages", messages);
-                if (tools != null && !quick) body.put("tools", gemini() ? Provider.geminiSafe(tools.schema()) : tools.schema());
+                if (tools != null && !quick) {
+                    JSONArray all = gemini() ? Provider.geminiSafe(tools.schema()) : tools.schema();
+                    JSONArray some = subset ? AgentLevels.filterTools(all, route.domain) : null;
+                    if (subset && some == null) subset = false;   // too few matched: every tool, no escape needed
+                    body.put("tools", some != null ? some : all);
+                }
                 addOutputLimit(body, deep);
                 JSONObject message;
-                if (quick) {
-                    // Hold back the first few characters until it's clear the reply isn't the [[TOOLS]] signal.
+                if (quick || (subset && emit != null)) {
+                    // Hold back the first characters until it's clear the reply isn't a [[TOOLS]] / [[UP]] signal.
                     StringBuilder held = new StringBuilder();
                     boolean[] open = {false};
                     java.util.function.Consumer<String> gate = t -> {
-                        if (open[0]) { onText.accept(t); return; }
+                        if (open[0]) { emit.accept(t); return; }
                         held.append(t);
                         String h = held.toString().trim();
-                        if (h.isEmpty()) return;
-                        if (h.length() >= TOOLS_SIGNAL.length() ? !h.startsWith(TOOLS_SIGNAL) : !TOOLS_SIGNAL.startsWith(h)) {
-                            open[0] = true;
-                            onText.accept(held.toString());
-                        }
+                        if (h.isEmpty() || h.equals("[") || h.startsWith("[[")) return;
+                        open[0] = true;
+                        emit.accept(held.toString());
                     };
                     try {
                         message = turnWithLimitRetry(body, gate);
                     } catch (Exception e) {
                         if (open[0] || LiveConversation.keyOrNetworkProblem(e)) throw e;
-                        MicDoctor.log("Quick answer failed (" + MicDoctor.redact(String.valueOf(e.getMessage())) + "); asking with tools");
+                        String em = String.valueOf(e.getMessage());
+                        if ((em.startsWith("HTTP 400") || em.startsWith("HTTP 404")) && !useModel.equals(model)) markModelBroken(useModel);
+                        MicDoctor.log("Level " + level + " answer failed (" + MicDoctor.redact(em) + "); asking with every tool");
                         quick = false;
-                        lastPath = "tools (quick failed)";
+                        subset = false;
+                        level = Math.max(level, AgentLevels.SPECIALIST);
+                        lastPath = "L" + level + " (escalated after a failed answer)";
                         round--;
                         continue;
                     }
                     String said = message.isNull("content") ? "" : message.optString("content", "").trim();
-                    if (!open[0] && (said.startsWith(TOOLS_SIGNAL) || said.startsWith("[[TOOL"))) {
-                        MicDoctor.log("Quick answer: needs a tool; asking again with tools");
+                    JSONArray tc = message.optJSONArray("tool_calls");
+                    boolean hasCalls = tc != null && tc.length() > 0;
+                    if (!open[0] && !hasCalls && said.startsWith(AgentLevels.UP_SIGNAL) && quick && level == AgentLevels.QUICK) {
+                        level = AgentLevels.MAIN;   // under a cap of 1 it stays on the small model (modelFor applies the cap)
+                        MicDoctor.log("Level 1 was unsure; escalating to Level 2");
+                        lastPath = "L2 Main (escalated from L1), quick, no tools";
+                        round--;
+                        continue;
+                    }
+                    if (!open[0] && !hasCalls && (said.startsWith(TOOLS_SIGNAL) || said.startsWith("[[TOOL") || said.startsWith("[["))) {
+                        MicDoctor.log("Level " + level + ": needs " + (subset ? "a tool outside its domain" : "a tool") + "; asking again with every tool");
                         quick = false;
-                        lastPath = "tools (after quick check)";
+                        subset = false;
+                        level = Math.max(level, AgentLevels.SPECIALIST);
+                        lastPath = "L3 Specialist (escalated), tools";
                         slowStep("tools");
                         round--;
                         continue;
                     }
-                    if (!open[0] && !held.toString().trim().isEmpty()) onText.accept(held.toString());   // a very short reply
+                    if (!open[0] && !hasCalls && !held.toString().trim().isEmpty()) emit.accept(held.toString());   // a very short reply
                 } else try {
-                    message = turnWithLimitRetry(body, onText);
+                    message = turnWithLimitRetry(body, emit);
                 } catch (Exception e) {
                     String m = String.valueOf(e.getMessage());
                     boolean modelProblem = m.startsWith("HTTP 400") || m.startsWith("HTTP 404")
                             || (deepModel != null && (m.startsWith("HTTP 429") || m.startsWith("HTTP 403")));
                     if (useModel.equals(model) || !modelProblem) throw e;
                     if (deepModel != null) { deepModelFailedAt = System.currentTimeMillis(); MicDoctor.log("Deep model " + deepModel + " unavailable on this key; using " + model); }
-                    else ResponseSpeed.fastModelBroken = true;   // that model name doesn't work here: use the main model
+                    else markModelBroken(useModel);   // that model name doesn't work here: use the Model field's model
                     body.put("model", model);
                     body.remove("reasoning_effort");
-                    message = turnWithLimitRetry(body, onText);
+                    message = turnWithLimitRetry(body, emit);
                 }
                 JSONArray calls = message.optJSONArray("tool_calls");
                 if (calls != null && calls.length() > 0 && tools != null) {
-                    if (!lastPath.startsWith("tools")) lastPath = "tools";
+                    if (!lastPath.contains("tools")) lastPath = lastPath + ", tools";
                     slowStep("tools");   // 4.4.15: "One sec." while tools run
                     JSONObject keep = new JSONObject().put("role", "assistant").put("tool_calls", calls);
                     keep.put("content", message.isNull("content") ? JSONObject.NULL : message.optString("content"));
@@ -341,9 +418,15 @@ final class AiClient {
                 }
                 String reply = message.isNull("content") ? "" : message.optString("content", "").trim();
                 if (reply.isEmpty()) reply = "Done.";
+                if (deepThink) {   // 4.4.17 Level 4: a quick reviewer checks it before he speaks
+                    reply = AgentLevels.review(this, recentTranscript(6) + "\nNewest message: " + Ui.clip(said0, 1500)
+                            + (typedTurn ? "\n(Typed chat: Markdown is fine.)" : "\n(Spoken reply.)"), reply);
+                    if (onText != null) onText.accept(reply);
+                }
                 history.add(msg("assistant", reply));
                 // Keep later requests small: the pictures were seen once, a note stays.
                 if (images > 0) history.set(mark, msg("user", fullText + " [shared " + images + " picture(s)]"));
+                sttContextText = Ui.clip(said0, 120) + " " + Ui.clip(reply, 120);
                 return reply;
             }
             String reply = "That took more steps than I expected. Want me to try again?";
@@ -353,6 +436,49 @@ final class AiClient {
             while (history.size() > mark) history.remove(history.size() - 1);
             throw e;
         }
+    }
+
+    /** 4.4.17: the label of the level the last ask() used ("L2 Main"). */
+    volatile String lastLevel = "";
+    /** 4.4.17: the last exchange, short, for the speech-to-text context hint (read off the asking thread). */
+    volatile String sttContextText = "";
+
+    /** 4.4.17: a model name this key refused: the main or fast model falls back to the Model field for the session. */
+    private void markModelBroken(String m) {
+        if (m == null) return;
+        if (m.equals(AgentLevels.mainModelPref) || m.equals(ResponseSpeed.thoroughModel)) {
+            AgentLevels.mainModelBroken = true;
+            MicDoctor.log("Main model " + m + " unavailable on this key; using " + model);
+        } else ResponseSpeed.fastModelBroken = true;
+    }
+
+    /** 4.4.17: the user's message before the one being answered, read before this turn is added to the history. */
+    private String previousUserTextBefore() {
+        for (int i = history.size() - 1; i >= 0; i--) {
+            JSONObject h = history.get(i);
+            if (!"user".equals(h.optString("role"))) continue;
+            String c = h.opt("content") instanceof String ? h.optString("content") : "";
+            int room = c.indexOf("\n\n[LIVE ROOM");
+            return room >= 0 ? c.substring(0, room) : c;
+        }
+        return "";
+    }
+
+    /** 4.4.17: the last n text lines of the conversation ("User: ..." / "Assistant: ..."), for the planner and reviewer. */
+    private String recentTranscript(int n) {
+        StringBuilder sb = new StringBuilder();
+        int found = 0;
+        java.util.List<String> lines = new ArrayList<>();
+        for (int i = history.size() - 1; i >= 0 && found < n; i--) {
+            JSONObject h = history.get(i);
+            String role = h.optString("role");
+            Object c = h.opt("content");
+            if (!("user".equals(role) || "assistant".equals(role)) || !(c instanceof String) || ((String) c).isEmpty()) continue;
+            lines.add(0, ("user".equals(role) ? "User: " : "Assistant: ") + Ui.clip((String) c, 600));
+            found++;
+        }
+        for (String l : lines) sb.append(l).append('\n');
+        return sb.toString();
     }
 
     // ---------- 4.4.8: depth ----------
@@ -801,6 +927,18 @@ final class AiClient {
         return askOffline(userText, null);
     }
 
+    /**
+     * 4.4.17: the name hint plus, when on (Settings > Agent levels), the last exchange in a few words, so names and slang
+     * from the conversation are written down right. Kept short so it can't outweigh the audio.
+     */
+    String sttPrompt() {
+        String ctx = sttContextText;
+        if (!AgentLevels.sttContext || ctx == null || ctx.trim().isEmpty()) return STT_HINT;
+        ctx = ctx.replaceAll("[\\r\\n]+", " ").replaceAll("https?://\\S+", "").trim();
+        if (ctx.length() > 200) ctx = ctx.substring(ctx.length() - 200);
+        return STT_HINT + " " + ctx;
+    }
+
     /** 4.4.2: a vocabulary hint for the recognizer, so the assistant's made-up name comes out right. */
     static final String STT_HINT = "Call Vars, Call_VarsAI14.";
     /**
@@ -951,7 +1089,7 @@ final class AiClient {
         if (english) {
             String lang = noLanguageHint ? null : sttLanguage();   // 4.4.4: the phone's language, or auto-detect
             if (lang != null) field.accept("language", lang);
-            field.accept("prompt", STT_HINT);
+            field.accept("prompt", sttPrompt());
             wantLogprobs = !noLogprobs && modelName.startsWith("gpt-4o") && chatUrl.contains("api.openai.com");
             if (wantLogprobs) field.accept("include[]", "logprobs");
         }

@@ -52,6 +52,16 @@ final class VoiceGuide {
 
     static String help(String topic) {
         String t = topic == null ? "" : topic.toLowerCase(Locale.ROOT);
+        // 4.4.17: agent levels and how he understands what you mean.
+        if (t.contains("level") || t.contains("agent") || t.contains("understand") || t.contains("slang") || t.contains("gpt") || t.contains("brain") || t.contains("model"))
+            return "Agent levels: Settings, Agent levels. I sort each thing you say into a level. Level 1, Quick: small talk and simple "
+                    + "facts, on a small fast model. Level 2, Main: normal conversation on GPT-4o, and I read slang, half sentences, "
+                    + "run-ons and words the phone misheard for what you mean, not just the exact words. Level 3, Specialists: messages, "
+                    + "calls, email and calendar, live streaming, your car and machines, lookups, code, cameras and your store, each with "
+                    + "its own tools. Level 4, Deep think: multi-step, unclear or high-stakes things like money, codes, addresses or "
+                    + "passwords get a plan first and a check before I answer, so those take a little longer. Auto picks the level; you "
+                    + "can cap it at 1, 2 or 3 to keep costs down, and turn on Show the level used in History. Bigger levels cost more on "
+                    + "your AI key.";
         // 4.4: Live Studio, the conversation tracker, links in chat.
         if (t.contains("live studio") || t.contains("stream") || t.contains("go live") || t.contains("rtmp") || t.contains("co-host") || t.contains("cohost"))
             return "Live Studio: three dots, Live Studio. Add a stream key under Destinations: TikTok, Instagram, Facebook, X, YouTube, Twitch, "

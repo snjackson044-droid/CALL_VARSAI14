@@ -266,7 +266,9 @@ final class EmailAutoReply {
                         String body = clip(bodyOf(m), MAX_BODY);
                         String prompt = "From: " + fromDisplay(m) + "\nSubject: " + subject + "\n\n--- email ---\n" + body + "\n--- end ---\n\n"
                                 + "Write the reply.";
-                        String reply = StoreAgent.complete(c, SYSTEM_PROMPT, prompt).trim();
+                        // 4.4.17: through the agent levels (Quick / Main gpt-4o / email specialist / plan + review).
+                        AgentLevels.TextResult lr = AgentLevels.textReply(c, SYSTEM_PROMPT, prompt, subject + "\n" + clip(body, 400), "", "email");
+                        String reply = lr.text.trim();
                         if (reply.isEmpty()) throw new Exception("the AI returned an empty reply");
                         reply = scrubSecrets(c, reply);                  // never mail a saved key or password
                         send(c, user, pass, (MimeMessage) m, reply);
@@ -275,7 +277,8 @@ final class EmailAutoReply {
                         countReply(p, from);
                         replied++;
                         log(c, "Email auto-reply answered " + from + ": " + subject,
-                                "From: " + from + "\nSubject: " + subject + "\n\nTheir email:\n" + clip(body, 1500) + "\n\nCallVars replied:\n" + reply);
+                                "From: " + from + "\nSubject: " + subject + (AgentLevels.showInHistory && !lr.label.isEmpty() ? "\nAgent level: " + lr.label : "")
+                                        + "\n\nTheir email:\n" + clip(body, 1500) + "\n\nCallVars replied:\n" + reply);
                     } catch (Exception ex) {
                         failed++;                                       // left unread; tried again next check
                         lastFail = describe(c, ex);

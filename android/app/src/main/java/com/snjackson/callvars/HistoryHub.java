@@ -104,6 +104,7 @@ final class HistoryHub {
         for (String[] m : db.messages(id)) {
             boolean me = "You".equals(m[0]);
             TextView t = Ui.label(a, m[0] + " \u00B7 " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new java.util.Date(Long.parseLong(m[4])))
+                    + ("text".equals(m[1]) ? AgentLevels.historySuffix(m[3]) : "")   // 4.4.17: "· L2 Main"
                     + "\n" + ("image".equals(m[1]) ? "\uD83D\uDDBC " + (m[2].isEmpty() ? "picture" : m[2]) : "code".equals(m[1]) ? "\uD83D\uDCBB " + m[3] + "\n" + Ui.clip(m[2], 1500) : "link".equals(m[1]) ? "\uD83D\uDD17 " + m[2] + "\n" + m[3] : m[2]),
                     15, me ? 0xFF0B5CD5 : 0xFF111111);
             t.setTextIsSelectable(true);

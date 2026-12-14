@@ -1,5 +1,12 @@
 {
   "versions": [
+    {"version": "4.4.17", "date": "2026-12-14", "changes": [
+      "CallVars understands what you mean, and has agent levels",
+      "His main brain on OpenAI is now GPT-4o, on calls, after the wake word, while you're live and when he answers your chats and email. He reads slang, half sentences, run-on sentences and words the phone misheard for what you mean, picks up tone and what you're hinting at, and only asks a short question when two meanings would lead to different actions",
+      "Agent levels: Level 1 Quick (small talk and simple facts on a small fast model), Level 2 Main (GPT-4o), Level 3 Specialists (messages, calls, email and calendar, live streaming, car and machines, lookups, code, cameras, your store, each with its own tools) and Level 4 Deep think (multi-step or high-stakes things like money, codes, addresses and passwords get a plan and a check first, so they take a little longer). Saul-will-get-back-to-you still covers money, codes, addresses and passwords",
+      "Settings > Agent levels: Auto (default) or a cap at Level 1, 2 or 3, Show the level used in History, and an option that uses the last few words said to help write down names and slang. GPT-4o costs more per answer than before; a cap keeps costs down",
+      "Everything from 4.4.16 stays: you set the 3 to 10 second wait after you stop talking, and \u201COne sec.\u201D only comes after it"
+    ]},
     {"version": "4.4.16", "date": "2026-12-14", "changes": [
       "You set how long he waits after you stop talking",
       "Settings > Response speed > \u201CWait after you stop talking\u201D now runs from 3 to 10 seconds (default 3). He waits that long on calls, after the wake word, and when someone asks him something while you're live, then starts answering quickly. A short \u201COne sec.\u201D only comes after that wait, never during it"

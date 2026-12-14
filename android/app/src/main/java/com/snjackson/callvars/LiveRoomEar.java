@@ -390,7 +390,16 @@ final class LiveRoomEar implements StudioMixer.RoomEar {
                         + "sentences\"}";
                 String user = (summary.isEmpty() ? "" : "Summary so far: " + summary + "\n\n") + "Recent conversation:\n" + recent(2500)
                         + "\n\nNewest turn (" + who + "): " + text + (isQuestion ? "\n(It's a question; it wasn't addressed to you by name.)" : "");
-                JSONObject j = LiveStudio.parseJson(host.ai().complete(sys, user));
+                // 4.4.17: the understanding block, and by level: a question in the room gets the main model (gpt-4o);
+                // ordinary chatter (he usually stays quiet) is judged on the quick model.
+                AiClient ai = host.ai();
+                AgentLevels.Route lr = new AgentLevels.Route();
+                lr.level = lr.wanted = isQuestion ? AgentLevels.MAIN : AgentLevels.QUICK;
+                lr.level = Math.min(lr.level, AgentLevels.maxLevel());
+                lr.why = isQuestion ? "room question" : "room chatter";
+                String useModel = AgentLevels.modelFor(ai, lr.level);
+                AgentLevels.logLevel("live room", lr, useModel, null);
+                JSONObject j = LiveStudio.parseJson(ai.completeWith(useModel, sys + AgentLevels.UNDERSTANDING, user, 400, 30000, true));
                 String line = ChatLinks.speakable(j.optString("line", "")).trim();
                 int conf = j.optInt("confidence", 0);
                 boolean speak = j.optBoolean("speak", false) && !line.isEmpty() && conf >= (isQuestion ? 60 : 75);

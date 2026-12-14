@@ -27,6 +27,7 @@ final class Provider {
 
     /** Points an AiClient at the chosen service with the saved keys and models. */
     static void apply(AiClient ai, SharedPreferences p) {
+        AgentLevels.load(p);   // 4.4.17: level settings wherever an AI client is set up (app, services, workers)
         String openaiUrl = p.getString("url", "https://api.openai.com/v1/chat/completions");
         String openaiKey = Secrets.read(p, Secrets.OPENAI_KEY);   // 4.4.3: encrypted store
         ai.provider = gemini(p) ? GEMINI : OPENAI;

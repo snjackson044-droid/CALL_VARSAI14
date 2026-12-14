@@ -187,14 +187,20 @@ public final class ChatReplyService extends NotificationListenerService {
         String finalTitle = chatTitle;
         ai.execute(() -> {
             try {
-                String reply;
-                if (ChatReply.asksSensitive(finalLastText)) reply = ChatReply.SAUL_LATER;
-                else reply = ChatReply.safeReply(c, StoreAgent.complete(c, ChatReply.systemPrompt(c),
-                        ChatReply.userPrompt(app, finalTitle, finalGroup, history, spoke)));
+                String reply, level = "";
+                if (ChatReply.asksSensitive(finalLastText)) { reply = ChatReply.SAUL_LATER; level = "L4 Deep think (canned, sensitive ask)"; }
+                else {
+                    // 4.4.17: through the agent levels (Quick / Main gpt-4o / messages specialist / plan + review).
+                    String prev = history.size() >= 2 ? history.get(history.size() - 2)[1] : "";
+                    AgentLevels.TextResult r = AgentLevels.textReply(c, ChatReply.systemPrompt(c),
+                            ChatReply.userPrompt(app, finalTitle, finalGroup, history, spoke), finalLastText, prev, "messages");
+                    reply = ChatReply.safeReply(c, r.text);
+                    level = r.label;
+                }
                 if (!ChatReply.active(c)) return;                          // paused while the AI was thinking
                 send(c, action, reply);
                 spokeIn.add(key);
-                ChatReply.logReply(c, app, contact, finalLastText, reply);
+                ChatReply.logReply(c, app, contact, finalLastText, reply, level);
             } catch (Exception e) {
                 MicDoctor.log("Chat replies: couldn't answer on " + app + ": " + EmailAutoReply.safe(c, e));
             }

@@ -121,6 +121,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
 
         // 3.9 Response speed: quick controls on the call screen.
         ResponseSpeed.load(prefs);
+        AgentLevels.load(prefs);
         speedButton = pill("\u26A1 " + ResponseSpeed.label(), 0x55FFFFFF);
         speedButton.setTextSize(13);
         speedButton.setOnClickListener(v -> ResponseSpeed.quickDialog(this, prefs, this::speedChanged));
@@ -674,6 +675,8 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
 
         // 3.9: Response speed (silence wait, presets, streaming, interrupting, speaking speed). Saves as you change it.
         ResponseSpeed.section(this, form, prefs, this::speedChanged);
+        // 4.4.17: Agent levels (Auto or a cap, the level in History, the speech-to-text context hint, the main model).
+        AgentLevels.section(this, form, prefs);
 
         // Volume
         header(form, "Volume");
@@ -1129,7 +1132,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
     public void caption(String who, String text) {
         runOnUiThread(() -> {
             transcript.append(transcript.length() > 0 ? "\n\n" : "").append(who).append(": ").append(text);
-            logEntry(new Entry(who, "text", text, ""));
+            logEntry(new Entry(who, "text", text, "You".equals(who) ? "" : AgentLevels.takeHistoryTag()));   // 4.4.17: the level, for History
             if (!"You".equals(who)) lastReply = text;   // 4.4.3: what Report on the live caption reports
             if ("You".equals(who)) {
                 youSaid.setText(text);
@@ -1993,6 +1996,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
     /** 3.9: Response speed changed (Settings or the call screen). */
     private void speedChanged() {
         ResponseSpeed.load(prefs);
+        AgentLevels.load(prefs);
         if (speedButton != null) speedButton.setText("\u26A1 " + ResponseSpeed.label());
         if (live != null) live.setVoice(prefs.getString("voice", ""), ResponseSpeed.rate);
     }

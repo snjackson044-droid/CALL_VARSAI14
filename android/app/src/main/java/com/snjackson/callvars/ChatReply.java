@@ -221,10 +221,16 @@ final class ChatReply {
         return sb.toString();
     }
 
-    static void logReply(Context c, String app, String contact, String message, String reply) {
+    static void logReply(Context c, String app, String contact, String message, String reply) { logReply(c, app, contact, message, reply, ""); }
+
+    /** 4.4.17: level = the agent level that wrote it ("L2 Main"), shown in History when that's turned on. */
+    static void logReply(Context c, String app, String contact, String message, String reply, String level) {
         String when = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(new java.util.Date());
         String title = "Replied on " + app + " to " + contact;
-        String body = "App: " + app + "\nContact: " + contact + "\nTime: " + when + "\n\nThey wrote:\n" + Ui.clip(message, 1500)
+        AgentLevels.load(c);
+        String body = "App: " + app + "\nContact: " + contact + "\nTime: " + when
+                + (AgentLevels.showInHistory && level != null && !level.isEmpty() ? "\nAgent level: " + level : "")
+                + "\n\nThey wrote:\n" + Ui.clip(message, 1500)
                 + "\n\n" + name(c) + " replied:\n" + reply;
         MicDoctor.log("Chat reply sent on " + app);
         try { HistoryDb.get(c).session("chat reply", Ui.clip(title, 110), body, "Personal"); } catch (Exception ignored) { }
