@@ -1,5 +1,12 @@
 {
   "versions": [
+    {"version": "4.4.15", "date": "2026-12-14", "changes": [
+      "CallVars answers faster",
+      "With Reply speed on Fast (the new default, in Settings under Reply speed) he starts answering within about 3 seconds after you stop talking: on calls, after the wake word, and when someone asks him something while you're live",
+      "Simple questions get a quick answer right away, he starts talking at his first phrase while the rest is still coming, and his voice plays as it's made",
+      "When he needs to look something up or use a tool, he says a quick \u201COne sec.\u201D in his own voice instead of going silent. He still waits for a pause and never talks over anyone",
+      "Each answer's timing (pause, writing down your words, thinking, voice) is in the diagnostics log, so a slow one shows where the time went"
+    ]},
     {"version": "4.4.14", "date": "2026-12-14", "changes": [
       "CallVars answers your chats",
       "Turn on Answer my chats in Settings and CallVars replies for you in WhatsApp, Telegram, Slack, TextNow, MeetMe and Zoom chat, as the same CallVars you talk to on calls, using the recent messages for context",

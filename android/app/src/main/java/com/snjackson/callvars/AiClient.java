@@ -175,6 +175,18 @@ final class AiClient {
 
     interface ToolNotice { void using(String toolName); }
     ToolNotice notice;
+    /**
+     * 4.4.15: told (on the asking thread) when a turn is about to take a slow step: a tool round ("tool name") or a web
+     * lookup ("search"). The call uses it to say a short "One sec." in his voice right away instead of a long silence.
+     */
+    volatile java.util.function.Consumer<String> onSlowStep;
+    /** 4.4.15: what the last ask() did ("quick, no tools", "tools: get_weather", "search"); for the timing log. */
+    volatile String lastPath = "";
+
+    private void slowStep(String what) {
+        java.util.function.Consumer<String> s = onSlowStep;
+        if (s != null) try { s.accept(what); } catch (Exception ignored) { }
+    }
 
     synchronized String ask(String userText) throws Exception { return ask(userText, null); }
 
@@ -187,8 +199,13 @@ final class AiClient {
         if (offlineNow()) return askOffline(userText, onText);
         // 4.4.8: "latest / recent / news / research" questions on Gemini are answered with Google Search grounding and sources.
         // Any failure (older key, quota, network) falls through to the normal answer.
+        lastPath = "";
+        String said0 = quickText != null ? quickText : userText;   // 4.4.15
+        quickText = null;
         if (gemini() && onlineConfigured() && pendingImages.isEmpty() && pendingText.length() == 0 && needsSearch(userText)
                 && !toolTopic(userText) && !toolTopic(recentUserText())) {   // 4.4.9: grounded turns have no tools
+            lastPath = "search";
+            slowStep("search");   // 4.4.15: grounded answers don't stream; he says "One sec." while it looks
             try {
                 String grounded = groundedAnswer(userText);
                 if (grounded != null && !grounded.trim().isEmpty()) {
@@ -211,6 +228,11 @@ final class AiClient {
         } else history.add(msg("user", fullText));
         pendingImages.clear();
         pendingText.setLength(0);
+        // 4.4.15: a simple spoken question gets a quick answer with no tools attached (smaller request, no tool rounds).
+        // If the model finds it does need a tool, it answers [[TOOLS]] and the same turn goes again with the tools.
+        boolean quick = onText != null && !typedTurn && ResponseSpeed.replyFast && images == 0 && fullText.equals(userText)
+                && simpleSpoken(said0) && !toolTopic(unaddressed(previousUserText()));
+        if (quick) lastPath = "quick, no tools";
         try {
             for (int round = 0; round < 16; round++) {
                 JSONArray messages = new JSONArray();
@@ -219,25 +241,75 @@ final class AiClient {
                 String now = new java.text.SimpleDateFormat("EEEE, MMMM d, yyyy, h:mm a z", java.util.Locale.US)
                         .format(new java.util.Date()) + " (" + tz.getID() + ", UTC"
                         + new java.text.SimpleDateFormat("XXX", java.util.Locale.US).format(new java.util.Date()) + ")";
-                messages.put(msg("system", systemPrompt + " Right now it is " + now + "."
+                // 4.4.15: the clock line (it changes every minute) and the per-turn notes go LAST, so the long, unchanging
+                // start of the instructions is the same on every turn and the AI service can reuse it (prompt caching), which
+                // makes its first words come back sooner. 4.4.14 put the time near the top, so nothing after it was reused.
+                messages.put(msg("system", systemPrompt
                         + localeNote()
                         + (tools != null ? tools.agencyNote() : "")
                         + (tools != null ? SelfKnowledge.promptSection(tools) + SelfCode.promptSummary(tools.context())
                                 + RemoteBrain.promptSection(tools.context()) : "")   // 4.4.9: version, what's new, capabilities, code, brain file
                         + TIME_NOTE
                         + (brain != null ? brain.promptSection() : "")
-                        + (typedTurn ? TYPED_NOTE : ResponseSpeed.promptNote() + SPOKEN_STYLE + SPOKEN_NOTE)));
+                        + (typedTurn ? TYPED_NOTE : ResponseSpeed.promptNote() + SPOKEN_STYLE + SPOKEN_NOTE)
+                        + (quick ? QUICK_NOTE : "")
+                        + " Right now it is " + now + "."));
                 int from = Math.max(0, history.size() - 40);
                 while (from > 0 && from < history.size() && !"user".equals(history.get(from).optString("role"))) from--;
-                for (int i = from; i < history.size(); i++) messages.put(history.get(i));
+                for (int i = from; i < history.size(); i++) {
+                    JSONObject h = history.get(i);
+                    if (quick) {   // 4.4.15: no tools attached, so earlier tool steps go as plain text (or not at all)
+                        if ("tool".equals(h.optString("role"))) continue;
+                        if (h.has("tool_calls")) {
+                            String c = h.isNull("content") ? "" : h.optString("content", "").trim();
+                            if (!c.isEmpty()) messages.put(msg("assistant", c));
+                            continue;
+                        }
+                    }
+                    messages.put(h);
+                }
                 boolean deep = typedTurn && deepQuestion(userText);
                 String deepModel = deep ? deepModel() : null;
                 String useModel = deepModel != null ? deepModel : ResponseSpeed.chatModel(this);
                 JSONObject body = new JSONObject().put("model", useModel).put("messages", messages);
-                if (tools != null) body.put("tools", gemini() ? Provider.geminiSafe(tools.schema()) : tools.schema());
+                if (tools != null && !quick) body.put("tools", gemini() ? Provider.geminiSafe(tools.schema()) : tools.schema());
                 addOutputLimit(body, deep);
                 JSONObject message;
-                try {
+                if (quick) {
+                    // Hold back the first few characters until it's clear the reply isn't the [[TOOLS]] signal.
+                    StringBuilder held = new StringBuilder();
+                    boolean[] open = {false};
+                    java.util.function.Consumer<String> gate = t -> {
+                        if (open[0]) { onText.accept(t); return; }
+                        held.append(t);
+                        String h = held.toString().trim();
+                        if (h.isEmpty()) return;
+                        if (h.length() >= TOOLS_SIGNAL.length() ? !h.startsWith(TOOLS_SIGNAL) : !TOOLS_SIGNAL.startsWith(h)) {
+                            open[0] = true;
+                            onText.accept(held.toString());
+                        }
+                    };
+                    try {
+                        message = turnWithLimitRetry(body, gate);
+                    } catch (Exception e) {
+                        if (open[0] || LiveConversation.keyOrNetworkProblem(e)) throw e;
+                        MicDoctor.log("Quick answer failed (" + MicDoctor.redact(String.valueOf(e.getMessage())) + "); asking with tools");
+                        quick = false;
+                        lastPath = "tools (quick failed)";
+                        round--;
+                        continue;
+                    }
+                    String said = message.isNull("content") ? "" : message.optString("content", "").trim();
+                    if (!open[0] && (said.startsWith(TOOLS_SIGNAL) || said.startsWith("[[TOOL"))) {
+                        MicDoctor.log("Quick answer: needs a tool; asking again with tools");
+                        quick = false;
+                        lastPath = "tools (after quick check)";
+                        slowStep("tools");
+                        round--;
+                        continue;
+                    }
+                    if (!open[0] && !held.toString().trim().isEmpty()) onText.accept(held.toString());   // a very short reply
+                } else try {
                     message = turnWithLimitRetry(body, onText);
                 } catch (Exception e) {
                     String m = String.valueOf(e.getMessage());
@@ -252,6 +324,8 @@ final class AiClient {
                 }
                 JSONArray calls = message.optJSONArray("tool_calls");
                 if (calls != null && calls.length() > 0 && tools != null) {
+                    if (!lastPath.startsWith("tools")) lastPath = "tools";
+                    slowStep("tools");   // 4.4.15: "One sec." while tools run
                     JSONObject keep = new JSONObject().put("role", "assistant").put("tool_calls", calls);
                     keep.put("content", message.isNull("content") ? JSONObject.NULL : message.optString("content"));
                     history.add(keep);
@@ -338,6 +412,61 @@ final class AiClient {
 
     /** 4.4.9: the message is about something a tool (GitHub, email, calendar, the app itself) answers. */
     static boolean toolTopic(String text) { return text != null && TOOL_TOPIC.matcher(text).find(); }
+
+    // ---------- 4.4.15: quick answers ----------
+
+    static final String TOOLS_SIGNAL = "[[TOOLS]]";
+    /** 4.4.15: what was actually said this turn, when the text sent to the AI carries an extra note (the live room context). */
+    volatile String quickText;
+
+    private static final java.util.regex.Pattern ADDRESS_START = java.util.regex.Pattern.compile(
+            "(?i)^\\s*((hey|hi|hello|ok|okay|yo|so)[ ,]+)?(call ?vars?|cal ?vars?|call ?bars|col ?vars)\\b[\\s,.!?:;-]*");
+    private static final java.util.regex.Pattern ADDRESS_END = java.util.regex.Pattern.compile(
+            "(?i)[\\s,]+(call ?vars?|cal ?vars?|call ?bars|col ?vars)\\s*([.!?]*)\\s*$");
+
+    /** 4.4.15: the text without "Hey CallVars," in front or ", CallVars?" at the end (his name alone needs no tool). */
+    static String unaddressed(String text) {
+        if (text == null) return "";
+        String t = ADDRESS_START.matcher(text.trim()).replaceFirst("");
+        return ADDRESS_END.matcher(t).replaceFirst("$2").trim();
+    }
+
+    /** The user's message before this turn's (for follow-ups such as "and tomorrow?"). */
+    private String previousUserText() {
+        boolean skipped = false;
+        for (int i = history.size() - 1; i >= 0; i--) {
+            JSONObject h = history.get(i);
+            if (!"user".equals(h.optString("role"))) continue;
+            if (!skipped) { skipped = true; continue; }
+            String c = h.opt("content") instanceof String ? h.optString("content") : "";
+            int room = c.indexOf("\n\n[LIVE ROOM");
+            return room >= 0 ? c.substring(0, room) : c;
+        }
+        return "";
+    }
+    static final String QUICK_NOTE = " QUICK TURN: no tools are attached to this turn so you can answer instantly. If a good answer "
+            + "truly needs one of your tools (camera, location, files, email, calendar, GitHub, weather, a web search for anything "
+            + "time-sensitive, pictures, code, reminders, memory, diagnostics), reply with exactly " + TOOLS_SIGNAL + " and nothing "
+            + "else, and you'll get the tools. Otherwise answer right away, with the answer in your first few words.";
+
+    /** Words that point to a tool even when TOOL_TOPIC and SEARCHY don't match. */
+    private static final java.util.regex.Pattern TOOLISH = java.util.regex.Pattern.compile("(?i)\\b(look|see|seeing|watch|camera|"
+            + "photo|picture|image|draw|show|where am i|where are we|location|nearby|near me|directions|map|address|weather|"
+            + "forecast|file|files|folder|code|script|html|javascript|remember|forget|note|save|solve|calculate|equation|"
+            + "diagnos\\w*|search|look up|google|find|link|open|play|text|message|call|share|upload|download|translate this|"
+            + "read (this|that|it)|what('?s| is) (this|that) (on|in))\\b");
+
+    /**
+     * 4.4.15: a short spoken question or remark that a plain answer covers (no tool, nothing time-sensitive): "how are you",
+     * "what's the capital of Peru", "tell me a joke", "explain black holes quickly".
+     */
+    static boolean simpleSpoken(String text) {
+        if (text == null) return false;
+        String t = unaddressed(text);
+        if (t.isEmpty() || t.length() > 220) return false;
+        if (t.split("\\s+").length > 35) return false;
+        return !toolTopic(t) && !needsSearch(t) && !TOOLISH.matcher(t).find();
+    }
 
     /** The user's previous message (a follow-up like "and today?" keeps the topic of the one before). */
     private String recentUserText() {
@@ -544,6 +673,7 @@ final class AiClient {
     private JSONObject postStreamOnce(JSONObject body, java.util.function.Consumer<String> onText) throws Exception {
         if (offlineNow()) throw new java.io.IOException(Offline.BLOCKED);
         JSONObject req = new JSONObject(body.toString()).put("stream", true);
+        lastNetAt = System.currentTimeMillis();
         HttpURLConnection c = Net.open(chatUrl);
         c.setConnectTimeout(CONNECT_TIMEOUT_MS);
         c.setReadTimeout(120000);
@@ -576,7 +706,11 @@ final class AiClient {
             while ((line = r.readLine()) != null) {
                 if (!line.startsWith("data:")) continue;
                 String data = line.substring(5).trim();
-                if (data.equals("[DONE]")) break;
+                if (data.equals("[DONE]")) {
+                    // 4.4.15: read the stream to its end so the connection goes back to the pool for the next request
+                    try { while (r.readLine() != null) { /* drain */ } } catch (Exception ignored) { }
+                    break;
+                }
                 if (data.isEmpty()) continue;
                 sawEvent = true;
                 JSONArray choices = new JSONObject(data).optJSONArray("choices");
@@ -1029,6 +1163,103 @@ final class AiClient {
         return out.toByteArray();
     }
 
+    /** 4.4.15: sample rate of OpenAI's raw "pcm" speech (16-bit signed little-endian, mono). */
+    static final int SPEECH_PCM_RATE = 24000;
+
+    /**
+     * 4.4.15: natural AI speech as raw PCM (24 kHz mono 16-bit), handed to sink in pieces AS IT ARRIVES, so playback can
+     * start on the first few hundred milliseconds of audio instead of waiting for the whole sentence's MP3. Same voice
+     * and instructions as {@link #speech}. Returns the total bytes delivered; throws if nothing came.
+     */
+    long speechPcmStream(String text, String voice, java.util.function.Consumer<byte[]> sink, java.util.function.BooleanSupplier cancelled) throws Exception {
+        if (!naturalVoices()) throw new Exception("Natural AI voices need OpenAI and internet; using the phone voice.");
+        String url = chatUrl.contains("/chat/completions") ? chatUrl.replace("/chat/completions", "/audio/speech") : chatUrl;
+        JSONObject body = new JSONObject().put("model", "gpt-4o-mini-tts").put("voice", voice)
+                .put("input", text).put("response_format", "pcm")
+                .put("instructions", "Speak casually and warmly, like a friend on a video call.");
+        lastNetAt = System.currentTimeMillis();
+        HttpURLConnection c = Net.open(url);
+        c.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        c.setReadTimeout(30000);
+        c.setRequestMethod("POST");
+        c.setDoOutput(true);
+        c.setRequestProperty("Content-Type", "application/json");
+        c.setRequestProperty("Authorization", "Bearer " + key.trim());
+        try (OutputStream o = c.getOutputStream()) { o.write(body.toString().getBytes(StandardCharsets.UTF_8)); }
+        int code = c.getResponseCode();
+        if (code >= 400) {
+            InputStream es = c.getErrorStream();
+            if (es != null) try { while (es.read(new byte[4096]) > 0) { /* drain */ } es.close(); } catch (Exception ignored) { }
+            throw new Exception("HTTP " + code);
+        }
+        long total = 0;
+        try (InputStream in = c.getInputStream()) {
+            byte[] buf = new byte[4800];   // 100 ms of audio
+            int carry = -1;                // an odd byte left from the last read (samples are 2 bytes)
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                if (cancelled != null && cancelled.getAsBoolean()) break;
+                int start = 0;
+                byte[] out;
+                if (carry >= 0) {
+                    out = new byte[((n + 1) / 2) * 2];
+                    out[0] = (byte) carry;
+                    int take = out.length - 1;
+                    System.arraycopy(buf, 0, out, 1, take);
+                    carry = n - take > 0 ? buf[n - 1] & 0xFF : -1;
+                } else {
+                    int even = n & ~1;
+                    out = java.util.Arrays.copyOfRange(buf, start, even);
+                    carry = n > even ? buf[n - 1] & 0xFF : -1;
+                }
+                if (out.length > 0) { total += out.length; sink.accept(out); }
+            }
+        }
+        if (total == 0) throw new Exception("No audio came back");
+        return total;
+    }
+
+    /** 4.4.15: the whole sentence as raw PCM (24 kHz mono), for the live stream (no MP3 to decode). */
+    short[] speechPcm(String text, String voice) throws Exception {
+        ByteArrayOutputStream all = new ByteArrayOutputStream();
+        speechPcmStream(text, voice, b -> all.write(b, 0, b.length), null);
+        byte[] b = all.toByteArray();
+        short[] pcm = new short[b.length / 2];
+        java.nio.ByteBuffer.wrap(b).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm);
+        return pcm;
+    }
+
+    // ---- 4.4.15: a warm connection ----
+    private volatile long lastNetAt, lastWarmAt;
+    private static final java.util.concurrent.ExecutorService WARM = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    /**
+     * 4.4.15: opens (or refreshes) the connection to the AI service while the person is still talking, so the speech-to-
+     * text upload that follows doesn't pay for DNS and the TLS handshake (0.2 to 0.8 s on mobile data, every time the
+     * phone's idle connection was dropped). A tiny GET with no key; its answer is ignored. At most every 20 s.
+     */
+    void warmUp() {
+        if (offlineNow() || !onlineConfigured() || chatUrl == null || !chatUrl.startsWith("https://")) return;
+        long now = System.currentTimeMillis();
+        if (now - lastNetAt < 20000 || now - lastWarmAt < 20000) return;
+        lastWarmAt = now;
+        String url = chatUrl;
+        WARM.execute(() -> {
+            HttpURLConnection c = null;
+            try {
+                c = Net.open(url);
+                c.setConnectTimeout(5000);
+                c.setReadTimeout(5000);
+                c.setRequestMethod("GET");
+                int code = c.getResponseCode();
+                InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+                if (in != null) { byte[] b = new byte[2048]; while (in.read(b) > 0) { /* drain so the connection is reused */ } in.close(); }
+                lastNetAt = System.currentTimeMillis();
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
     private String post(String url, String contentType, byte[] body) throws Exception { return post(url, contentType, body, key); }
 
     private String post(String url, String contentType, byte[] body, String authKey) throws Exception {
@@ -1077,6 +1308,7 @@ final class AiClient {
 
     private String postOnce(String url, String contentType, byte[] body, String authKey, int readTimeoutMs) throws Exception {
         if (offlineNow()) throw new java.io.IOException(Offline.BLOCKED);
+        lastNetAt = System.currentTimeMillis();
         HttpURLConnection c = Net.open(url);
         c.setConnectTimeout(CONNECT_TIMEOUT_MS);
         c.setReadTimeout(readTimeoutMs);

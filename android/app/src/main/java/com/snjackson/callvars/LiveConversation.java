@@ -55,7 +55,7 @@ final class LiveConversation {
         void setWord(String word);
     }
 
-    private static final String REPLY = "reply", BACKCHANNEL = "bc", PART = "part:", PIECE = "rc:";
+    private static final String REPLY = "reply", BACKCHANNEL = "bc", PART = "part:", PIECE = "rc:", FILLER = "filler";
     private static final String[] BACKCHANNELS = {"mm-hm", "yeah", "right", "mhm", "okay", "oh"};
     private static final String[] FILLERS = {"Let me think.", "One sec.", "Good question."};
 
@@ -179,6 +179,10 @@ final class LiveConversation {
     /** Renders a line to PCM in his current voice: the natural AI voice (OpenAI) or the phone voice. {pcm, rate}. */
     Object[] renderVoice(String text) throws Exception {
         if (!aiVoice.isEmpty() && ai.naturalVoices()) {
+            try {   // 4.4.15: raw PCM straight from the service: no MP3 to decode before it plays
+                short[] pcm = ai.speechPcm(text, aiVoice);
+                if (pcm.length > 0) return new Object[]{pcm, AiClient.SPEECH_PCM_RATE};
+            } catch (Exception e) { /* the MP3 way below */ }
             try {
                 byte[] mp3 = ai.speech(text, aiVoice);
                 java.io.File f = java.io.File.createTempFile("tap", ".mp3", ctx.getCacheDir());
@@ -214,6 +218,7 @@ final class LiveConversation {
             try { r = pcm.get(90, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignored) { }
             if (epoch == tapEpoch.get() && r != null && t != null) {
                 tapPlaying = true;
+                main.post(this::audioOut);   // 4.4.15 timing
                 main.post(() -> ui.liveCaption(captionAt(Math.max(0, partOffset))));
                 try { t.play((short[]) r[0], (Integer) r[1]); } catch (Exception ignored) { }
                 tapPlaying = false;
@@ -361,19 +366,24 @@ final class LiveConversation {
         android.media.MediaPlayer mp = player;
         boolean p = false;
         try { p = mp != null && mp.isPlaying(); } catch (Exception ignored) { }
-        return p || tapPlaying || (tts != null && tts.isSpeaking());
+        return p || tapPlaying || pcmPlaying || fillerPlaying() || (tts != null && tts.isSpeaking());
     }
 
-    private void stopSpeaking() {
+    private void stopSpeaking() { stopSpeaking(false); }
+
+    /** 4.4.15: keepFiller = a new answer is starting: let his "One sec." finish instead of cutting it mid-word. */
+    private void stopSpeaking(boolean keepFiller) {
+        if (!keepFiller) stopFiller();
+        stopPcm();
         tapEpoch.incrementAndGet();   // 4.4: drop queued stream lines
         VoiceTap vt = voiceTap;
         if (vt != null) try { vt.cut(); } catch (Exception ignored) { }
         partsPending = 0;
         streamOpen = false;
         aiPlaying = false;
-        for (AiPart part : aiParts) part.file.cancel(true);
+        for (AiPart part : aiParts) { if (part.file != null) part.file.cancel(true); if (part.pcm != null && part.pcm.job != null) part.pcm.job.cancel(true); }
         aiParts.clear();
-        if (tts != null) tts.stop();
+        if (tts != null && !(keepFiller && fillerTts)) tts.stop();
         android.media.MediaPlayer mp = player;
         player = null;
         main.removeCallbacks(captionTick);
@@ -444,6 +454,9 @@ final class LiveConversation {
             return;
         }
         running = true;
+        ai.onSlowStep = what -> { ReplyTimer rt = timer; if (rt != null) fillerNow(rt.gen, "tools".equals(what) || "search".equals(what)); };
+        ai.warmUp();          // 4.4.15
+        prepareFillers();     // 4.4.15: "One sec." in his voice, made once and kept
         RemoteBrain.refresh(ctx);   // 4.4.9: fresh brain file at the start of every call
         MicDoctor.callActive = true;   // Live Studio and the conversation tracker let go of their recorders
         cloudFails = 0;
@@ -527,6 +540,15 @@ final class LiveConversation {
         main.post(() -> {
             softReply = false;
             int gen = generation.incrementAndGet();
+            ReplyTimer rt = new ReplyTimer(gen, "live room");   // 4.4.15: the room ear's turn, timed from the end of speech
+            long se = ReplyTimer.roomSpeechEnd;
+            if (se > 0 && System.currentTimeMillis() - se < 30000) {
+                rt.speechEnd = se;
+                rt.note = "room ear: speech-to-text " + ReplyTimer.roomSttMs + " ms, waited for the floor " + ReplyTimer.roomFloorMs + " ms";
+            }
+            ReplyTimer.roomSpeechEnd = 0;
+            timer = rt;
+            prepareFillers();
             typedNow = false;
             spokenCap = SPOKEN_CAP_CHARS;
             worker.execute(() -> { ai.typedTurn = false; answer(text.trim(), gen, context == null ? "" : context, who == null || who.isEmpty() ? "You" : who); });
@@ -720,6 +742,7 @@ final class LiveConversation {
                         mp.prepare();
                         player = mp;
                         mp.start();
+                        audioOut();
                         main.post(captionTick);
                     } catch (Exception e) {
                         f.delete();
@@ -784,6 +807,7 @@ final class LiveConversation {
 
     private final class Progress extends UtteranceProgressListener {
         @Override public void onStart(String id) {
+            if (id != null && (REPLY.equals(id) || id.startsWith(PIECE) || id.startsWith(PART))) main.post(LiveConversation.this::audioOut);
             if (id != null && id.startsWith(PIECE)) ui.liveCaption(captionAt(pieceStart(id)));
             else if (REPLY.equals(id)) ui.liveCaption(captionAt(replyPieceOffset));
             else if (id != null && id.startsWith(PART)) ui.liveCaption(captionAt(partStart(id)));
@@ -791,16 +815,19 @@ final class LiveConversation {
 
         @Override public void onDone(String id) {
             if (id != null && id.startsWith("render:")) { java.util.concurrent.CountDownLatch l = renders.get(id); if (l != null) l.countDown(); return; }
+            if (FILLER.equals(id)) { fillerTts = false; echoUntil = System.currentTimeMillis() + Math.max(400, echoTailMs()); return; }
             if (BACKCHANNEL.equals(id) || "preview".equals(id)) echoUntil = System.currentTimeMillis() + Math.max(400, echoTailMs());   // 4.4.4
             if (REPLY.equals(id)) finished();
             else if (id != null && id.startsWith(PART)) main.post(LiveConversation.this::partDone);
         }
 
         @Override public void onStop(String id, boolean interrupted) {
+            if (FILLER.equals(id)) fillerTts = false;
             if (REPLY.equals(id)) { replying = false; main.post(() -> face.setTalking(false)); }
         }
 
         @Override public void onError(String id) {
+            if (FILLER.equals(id)) { fillerTts = false; return; }
             if (id != null && id.startsWith("render:")) { java.util.concurrent.CountDownLatch l = renders.get(id); if (l != null) l.countDown(); return; }
             if (REPLY.equals(id)) finished();
             else if (id != null && id.startsWith(PART)) main.post(LiveConversation.this::partDone);
@@ -1038,7 +1065,8 @@ final class LiveConversation {
                 }
                 boost.process(frame, n);
                 if (turns.userTalking()) boost.noteSpeech();
-                turns.endOfTurnMs = ResponseSpeed.silenceMs;   // 3.9 Response speed: how long a pause ends your turn
+                turns.endOfTurnMs = ResponseSpeed.endpointMs();   // 3.9 Response speed (4.4.15: Reply speed Fast = 0.65 s)
+                turns.shortGraceMs = ResponseSpeed.shortGraceMs();
                 if (!replying && (now < echoUntil || audible))
                     java.util.Arrays.fill(frame, 0, n, (short) 0);   // his own little sounds, not you
                 // 4.4.8: never listen while he speaks on the loudspeaker: the mic heard his own answer (or its echo), the
@@ -1047,11 +1075,13 @@ final class LiveConversation {
                 if (replying && (!ResponseSpeed.bargeIn || onLoudspeaker))
                     java.util.Arrays.fill(frame, 0, n, (short) 0);
                 int e = turns.feed(frame, n, replying, audible);   // 4.4.4: the echo estimate knows when he's actually audible
+                userTalkingNow = turns.userTalking();
                 if (e == TurnTaker.NONE && idleTooLong()) { main.post(this::stop); break; }
                 switch (e) {
                     case TurnTaker.USER_STARTED:
                         boost.resetUtterance();
                         touch();
+                        ai.warmUp();   // 4.4.15: connection ready before the speech-to-text upload
                         main.post(() -> face.setMood(FaceView.LISTENING));
                         break;
                     case TurnTaker.BARGE_IN: {
@@ -1074,6 +1104,10 @@ final class LiveConversation {
                         double fl = turns.noiseDb();
                         int talked = turns.lastTalkMs();
                         int gen = generation.incrementAndGet();
+                        ReplyTimer rt = new ReplyTimer(gen, voiceTap != null ? "call, live" : "call");   // 4.4.15
+                        rt.endpoint = now;
+                        rt.speechEnd = now - turns.lastSilentMs();
+                        timer = rt;
                         main.post(() -> { face.nod(); face.setMood(FaceView.THINKING); ui.status("Writing down what you said\u2026"); });
                         worker.execute(() -> handleTurn(pcm, gen, fl, talked));
                         break;
@@ -1155,6 +1189,8 @@ final class LiveConversation {
         String how = ai.offlineNow() ? "offline speech" : ai.gemini() ? "Gemini" : "OpenAI";
         Exception err = null;
         double conf = Double.NaN;   // 4.4.4: the recognizer's own confidence, when it gives one
+        ReplyTimer rt = timerFor(gen);
+        if (rt != null) rt.mark("sttStart");
         try {
             String t = ai.transcribe(wav);
             conf = ai.lastSttConfidence;
@@ -1164,6 +1200,7 @@ final class LiveConversation {
             MicDoctor.sttError(how, e);
         }
         String model = ai.lastSttModel;
+        if (rt != null) { rt.mark("sttDone"); rt.sttModel = model == null ? how : model; }
         sent.recognizer = how + (model == null || model.isEmpty() || ai.offlineNow() ? "" : " " + model);
         sent.error = err == null ? "" : MicDoctor.redact(String.valueOf(err.getMessage() == null ? err.getClass().getSimpleName() : err.getMessage()));
         if (sent.error.length() > 160) sent.error = sent.error.substring(0, 160) + "\u2026";
@@ -1187,6 +1224,7 @@ final class LiveConversation {
                 if (p != null && !p.isEmpty()) { alt = p; how = "phone recognizer"; }
             }
             if (!alt.isEmpty()) {
+                if (rt != null) { rt.mark("sttDone"); rt.sttModel = how; rt.note = "backup recognizer"; }
                 heard = alt;
                 conf = Double.NaN;
                 sent.recognizer = how;
@@ -1312,7 +1350,10 @@ final class LiveConversation {
             return;
         }
         main.post(() -> face.setMood(FaceView.THINKING));
-        main.postDelayed(() -> {
+        ReplyTimer rt = timerFor(gen);
+        if (rt != null) rt.mark("aiStart");
+        if (ResponseSpeed.replyFast) scheduleFiller(gen);   // 4.4.15: "One sec." in his voice if nothing has started by ~2.5 s
+        else main.postDelayed(() -> {
             if (gen == generation.get() && !replying && running) backchannel(FILLERS[rnd.nextInt(FILLERS.length)]);
         }, 2500);
 
@@ -1334,6 +1375,7 @@ final class LiveConversation {
             }
         }
         if (gen != generation.get()) { carryOver = heard; return; }
+        { ReplyTimer t = timerFor(gen); if (t != null) { t.mark("aiFirstText"); t.mark("firstClause"); t.path = ai.lastPath; } }   // 4.4.15
         String r = reply;
         String lower = heard.toLowerCase(Locale.ROOT);
         boolean bye = lower.contains("goodbye") || lower.equals("bye") || lower.equals("bye.");
@@ -1361,24 +1403,28 @@ final class LiveConversation {
     private void answerStreaming(String heard, String askText, int gen) {
         StringBuilder buf = new StringBuilder();
         boolean[] started = {false};
+        ReplyTimer rt = timerFor(gen);
         java.util.function.Consumer<String> onText = t -> {
             if (gen != generation.get()) return;
+            if (rt != null) rt.mark("aiFirstText");
             buf.append(t);
             String sentence;
             while ((sentence = nextSentence(buf, !started[0])) != null) {
                 String s = sentence;
-                if (!started[0]) { started[0] = true; main.post(() -> beginStream(gen)); }
+                if (!started[0]) { started[0] = true; if (rt != null) rt.mark("firstClause"); main.post(() -> beginStream(gen)); }
                 main.post(() -> speakPart(gen, s));
             }
         };
         String full;
         Exception[] err = {null};
         try {
+            ai.quickText = heard;   // 4.4.15: classify what was said, not the room note that may ride along
             full = ai.ask(askText, onText);
         } catch (Exception e) {
             full = null;
             err[0] = e;
         }
+        if (rt != null) rt.path = ai.lastPath;
         if (gen != generation.get()) { if (!started[0]) carryOver = heard; return; }
         String rest = buf.toString().trim();
         if (full == null && !started[0]) {
@@ -1387,7 +1433,7 @@ final class LiveConversation {
             return;
         }
         if (!rest.isEmpty()) {
-            if (!started[0]) { started[0] = true; main.post(() -> beginStream(gen)); }
+            if (!started[0]) { started[0] = true; if (rt != null) rt.mark("firstClause"); main.post(() -> beginStream(gen)); }
             main.post(() -> speakPart(gen, rest));
         }
         String r = full != null ? full : "";
@@ -1417,7 +1463,7 @@ final class LiveConversation {
                     String tail = buf.substring(Math.max(0, i - 4), i + 1).toLowerCase(Locale.ROOT);
                     if (tail.endsWith("e.g.") || tail.endsWith("i.e.") || tail.endsWith("mr.") || tail.endsWith("dr.") || tail.endsWith("ms.")) end = false;
                 }
-            } else if (first && i >= 60 && (ch == ',' || ch == ';' || ch == ':') && i + 1 < n && buf.charAt(i + 1) == ' ') end = true;
+            } else if (first && i >= firstClauseMin() && (ch == ',' || ch == ';' || ch == ':') && i + 1 < n && buf.charAt(i + 1) == ' ') end = true;
             if (end) {
                 String s = buf.substring(0, i + 1).trim();
                 buf.delete(0, i + 1);
@@ -1428,11 +1474,25 @@ final class LiveConversation {
         return null;
     }
 
+    /** 4.4.15: with Reply speed Fast he starts at the first comma once there are ~24 characters (was 60), so his voice comes sooner. */
+    static int firstClauseMin() { return ResponseSpeed.replyFast ? 24 : 60; }
+
     private static final class AiPart {
         final java.util.concurrent.Future<java.io.File> file;
+        final PcmStream pcm;   // 4.4.15: the first sentence, streamed (file is null then)
         final String text;
         final int offset;
-        AiPart(java.util.concurrent.Future<java.io.File> file, String text, int offset) { this.file = file; this.text = text; this.offset = offset; }
+        AiPart(java.util.concurrent.Future<java.io.File> file, String text, int offset) { this(file, null, text, offset); }
+        AiPart(java.util.concurrent.Future<java.io.File> file, PcmStream pcm, String text, int offset) {
+            this.file = file; this.pcm = pcm; this.text = text; this.offset = offset;
+        }
+    }
+
+    /** 4.4.15: one sentence of his natural voice arriving as raw PCM while it is being made. */
+    private static final class PcmStream {
+        final java.util.concurrent.LinkedBlockingQueue<byte[]> chunks = new java.util.concurrent.LinkedBlockingQueue<>();
+        volatile boolean done, failed;
+        volatile java.util.concurrent.Future<?> job;
     }
 
     private final java.util.ArrayDeque<AiPart> aiParts = new java.util.ArrayDeque<>();
@@ -1444,7 +1504,7 @@ final class LiveConversation {
     /** Main thread: a streamed reply starts. */
     private void beginStream(int gen) {
         if (gen != generation.get()) return;
-        stopSpeaking();
+        stopSpeaking(true);   // 4.4.15: a "One sec." already playing finishes first
         currentReply = "";
         spokenChars = 0;
         capNoted = false;
@@ -1477,7 +1537,21 @@ final class LiveConversation {
         touch();
         partsPending++;
         if (voiceTap != null) { sayIntoStream(text, offset); return; }   // 4.4: into the live stream
-        if (!aiVoice.isEmpty() && ai.naturalVoices()) {
+        ReplyTimer rt = timerFor(gen);
+        if (rt != null) rt.mark("ttsStart");
+        if (!aiVoice.isEmpty() && ai.naturalVoices() && ResponseSpeed.replyFast && offset == 0) {
+            // 4.4.15: the first sentence plays while it is still being made (raw PCM), instead of after its whole MP3.
+            String voice = aiVoice;
+            PcmStream ps = new PcmStream();
+            int epoch = pcmEpoch.get();
+            ps.job = ttsFetch.submit(() -> {
+                try { ai.speechPcmStream(text, voice, ps.chunks::add, () -> epoch != pcmEpoch.get()); }
+                catch (Exception e) { ps.failed = true; MicDoctor.log("Streamed voice failed (" + MicDoctor.redact(String.valueOf(e.getMessage())) + ")"); }
+                finally { ps.done = true; }
+            });
+            aiParts.add(new AiPart(null, ps, text, offset));
+            playNextAi(gen);
+        } else if (!aiVoice.isEmpty() && ai.naturalVoices()) {
             String voice = aiVoice;
             java.util.concurrent.Future<java.io.File> f = ttsFetch.submit(() -> {
                 byte[] mp3 = ai.speech(text, voice);
@@ -1511,8 +1585,10 @@ final class LiveConversation {
     /** Main thread: plays the next natural-voice sentence once it's ready (each is fetched while the one before plays). */
     private void playNextAi(int gen) {
         if (aiPlaying || aiParts.isEmpty() || gen != generation.get()) return;
+        if (fillerPlaying()) { main.postDelayed(() -> playNextAi(gen), 60); return; }   // 4.4.15: let "One sec." finish
         AiPart part = aiParts.poll();
         aiPlaying = true;
+        if (part.pcm != null) { playPcm(gen, part); return; }
         new Thread(() -> {
             java.io.File file = null;
             try { file = part.file.get(60, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignored) { }
@@ -1538,6 +1614,7 @@ final class LiveConversation {
                     partLen = part.text.length();
                     player = mp;
                     mp.start();
+                    audioOut();
                     main.removeCallbacks(captionTick);
                     main.post(captionTick);
                 } catch (Exception e) {
@@ -1546,6 +1623,231 @@ final class LiveConversation {
                 }
             });
         }, "say-part").start();
+    }
+
+    // ---- 4.4.15: reply speed: timing, the "One sec." filler, and the first sentence streamed ----
+
+    /** The turn being answered now (timing). */
+    private volatile ReplyTimer timer;
+    /** The person is talking right now (from the audio loop). He never starts a filler over them. */
+    private volatile boolean userTalkingNow;
+
+    private ReplyTimer timerFor(int gen) { ReplyTimer t = timer; return t != null && t.gen == gen ? t : null; }
+
+    /** Main thread or any: his first sound of the answer has started. */
+    private void audioOut() {
+        ReplyTimer t = timer;
+        if (t != null && t.gen == generation.get() && t.firstAudio == 0) t.audioStarted();
+    }
+
+    /** By this long after the end of speech, a turn with nothing to say yet gets "One sec." (target: a sound within 3 s). */
+    static final long FILLER_AT_MS = 2400;
+    private static final String[] QUICK_FILLERS = {"One sec.", "Let me check."};   // [0] thinking, [1] tools / web lookup
+    private final java.util.Map<String, Object[]> tapFillers = new java.util.concurrent.ConcurrentHashMap<>();
+    private volatile boolean fillersBusy;
+    private volatile android.media.MediaPlayer fillerPlayer;
+    private volatile boolean fillerTts, tapFillerPlaying;
+
+    private boolean fillerPlaying() {
+        android.media.MediaPlayer f = fillerPlayer;
+        boolean p = false;
+        try { p = f != null && f.isPlaying(); } catch (Exception ignored) { }
+        return p || fillerTts || tapFillerPlaying;
+    }
+
+    private void stopFiller() {
+        android.media.MediaPlayer f = fillerPlayer;
+        fillerPlayer = null;
+        if (f != null) try { f.stop(); f.release(); } catch (Exception ignored) { }
+        if (fillerTts && tts != null) try { tts.stop(); } catch (Exception ignored) { }
+        fillerTts = false;
+    }
+
+    private java.io.File fillerFile(String voice, int i) { return new java.io.File(ctx.getCacheDir(), "filler_" + voice + "_" + i + ".mp3"); }
+
+    /**
+     * Makes the filler lines once in his current natural voice (kept in the app's cache), and, while live, as PCM for the
+     * stream. Off the main thread; does nothing without a natural voice (the phone voice speaks them instantly).
+     */
+    private String fillerKey() { return aiVoice.isEmpty() || !ai.naturalVoices() ? "phone" : aiVoice; }
+
+    private void prepareFillers() {
+        boolean natural = !aiVoice.isEmpty() && ai.naturalVoices();
+        boolean live = voiceTap != null;
+        if (fillersBusy || (!natural && !live)) return;
+        String voice = aiVoice, key = fillerKey();
+        fillersBusy = true;
+        new Thread(() -> {
+            try {
+                for (int i = 0; i < QUICK_FILLERS.length; i++) {
+                    java.io.File f = fillerFile(voice, i);
+                    if (natural && (!f.exists() || f.length() < 500)) {
+                        byte[] mp3 = ai.speech(QUICK_FILLERS[i], voice);
+                        java.io.File tmp = new java.io.File(f.getPath() + ".tmp");
+                        try (java.io.FileOutputStream o = new java.io.FileOutputStream(tmp)) { o.write(mp3); }
+                        if (!tmp.renameTo(f)) tmp.delete();
+                    }
+                    if (live && !tapFillers.containsKey(key + i)) tapFillers.put(key + i, renderVoice(QUICK_FILLERS[i]));
+                }
+            } catch (Exception e) {
+                MicDoctor.log("Filler lines not ready yet (" + e.getClass().getSimpleName() + ")");
+            } finally { fillersBusy = false; }
+        }, "fillers").start();
+    }
+
+    /** Main thread: at FILLER_AT_MS after the end of speech, says "One sec." if nothing has started. */
+    private void scheduleFiller(int gen) {
+        ReplyTimer t = timerFor(gen);
+        long start = t != null && t.speechEnd > 0 ? t.speechEnd : System.currentTimeMillis();
+        long wait = Math.max(0, start + FILLER_AT_MS - System.currentTimeMillis());
+        main.postDelayed(() -> fillerNow(gen, false), wait);
+    }
+
+    /**
+     * Says the short filler now, in his one voice, unless: the turn moved on, the answer's first sentence is already on its
+     * way, he is already making a sound, the person is talking, or this is a typed turn. At most once per turn.
+     */
+    private void fillerNow(int gen, boolean lookingUp) {
+        main.post(() -> {
+            ReplyTimer t = timerFor(gen);
+            if (t == null || gen != generation.get() || !running || typedNow || !ResponseSpeed.replyFast) return;
+            if (t.anySound() || t.firstClause != 0 || userTalkingNow || speaking()) return;
+            String line = QUICK_FILLERS[lookingUp ? 1 : 0];
+            int idx = lookingUp ? 1 : 0;
+            VoiceTap vt = voiceTap;
+            if (vt != null) {   // live: into the stream, queued before the answer's lines (same single player)
+                Object[] r = tapFillers.get(fillerKey() + idx);
+                if (r == null) { prepareFillers(); return; }   // not made yet: say nothing rather than wait
+                Object[] pcm = r;
+                t.mark("filler");
+                tapFillerPlaying = true;
+                tapPlay.execute(() -> {
+                    try { if (gen == generation.get()) { tapPlaying = true; vt.play((short[]) pcm[0], (Integer) pcm[1]); } }
+                    catch (Exception ignored) { }
+                    finally { tapPlaying = false; tapFillerPlaying = false; }
+                });
+                MicDoctor.log("Said a filler while the answer was coming (live)");
+                return;
+            }
+            if (!aiVoice.isEmpty() && ai.naturalVoices()) {
+                java.io.File f = fillerFile(aiVoice, idx);
+                if (!f.exists()) { prepareFillers(); return; }   // not made yet: no other voice instead (one voice)
+                try {
+                    earOff();
+                    android.media.MediaPlayer mp = new android.media.MediaPlayer();
+                    mp.setAudioAttributes(outAttrs());
+                    mp.setDataSource(f.getAbsolutePath());
+                    mp.setVolume(vol(), vol());
+                    try { mp.setPlaybackParams(mp.getPlaybackParams().setSpeed(Math.max(0.5f, Math.min(2f, speechRate)))); } catch (Exception ignored) { }
+                    mp.setOnCompletionListener(m -> {
+                        if (fillerPlayer == m) fillerPlayer = null;
+                        try { m.release(); } catch (Exception ignored) { }
+                        echoUntil = System.currentTimeMillis() + echoTailMs();
+                        if (!replying) earOnLater();
+                    });
+                    mp.prepare();
+                    fillerPlayer = mp;
+                    mp.start();
+                    t.mark("filler");
+                    MicDoctor.log("Said a filler while the answer was coming");
+                } catch (Exception e) {
+                    fillerPlayer = null;
+                }
+                return;
+            }
+            if (!ttsReady) return;
+            Bundle p = new Bundle();
+            p.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, vol());
+            earOff();
+            fillerTts = true;
+            if (tts.speak(line, TextToSpeech.QUEUE_ADD, p, FILLER) == TextToSpeech.SUCCESS) {
+                t.mark("filler");
+                MicDoctor.log("Said a filler while the answer was coming (phone voice)");
+            } else fillerTts = false;
+        });
+    }
+
+    private final AtomicInteger pcmEpoch = new AtomicInteger();
+    private volatile boolean pcmPlaying;
+    private volatile android.media.AudioTrack pcmTrack;
+
+    private void stopPcm() {
+        pcmEpoch.incrementAndGet();
+        android.media.AudioTrack t = pcmTrack;
+        if (t != null) try { t.pause(); t.flush(); } catch (Exception ignored) { }
+    }
+
+    /** Plays a streamed first sentence as its audio arrives. Main thread call; the work runs on its own thread. */
+    private void playPcm(int gen, AiPart part) {
+        int epoch = pcmEpoch.get();
+        new Thread(() -> {
+            PcmStream ps = part.pcm;
+            android.media.AudioTrack track = null;
+            boolean played = false;
+            try {
+                byte[] first = null;
+                long until = System.currentTimeMillis() + 20000;
+                while (first == null && epoch == pcmEpoch.get() && System.currentTimeMillis() < until) {
+                    first = ps.chunks.poll(50, java.util.concurrent.TimeUnit.MILLISECONDS);
+                    if (first == null && ps.done && ps.chunks.isEmpty()) break;
+                }
+                if (first == null || epoch != pcmEpoch.get()) {
+                    if (epoch == pcmEpoch.get()) main.post(() -> { if (gen == generation.get() && replying) speakPhonePart(part.text, part.offset); });
+                    return;
+                }
+                while (fillerPlaying() && epoch == pcmEpoch.get()) Thread.sleep(30);
+                int rate = AiClient.SPEECH_PCM_RATE;
+                int min = android.media.AudioTrack.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_OUT_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT);
+                track = new android.media.AudioTrack.Builder()
+                        .setAudioAttributes(outAttrs())
+                        .setAudioFormat(new android.media.AudioFormat.Builder().setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(rate).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
+                        .setBufferSizeInBytes(Math.max(min, rate / 5 * 2)).setTransferMode(android.media.AudioTrack.MODE_STREAM).build();
+                track.setVolume(vol());
+                float sp = Math.max(0.5f, Math.min(2f, speechRate));
+                if (Math.abs(sp - 1f) > 0.01f) try { track.setPlaybackParams(new android.media.PlaybackParams().setSpeed(sp)); } catch (Exception ignored) { }
+                pcmTrack = track;
+                if (epoch != pcmEpoch.get()) return;
+                track.play();
+                pcmPlaying = true;
+                played = true;
+                main.post(() -> { audioOut(); ui.liveCaption(captionAt(part.offset)); });
+                long frames = 0;
+                byte[] b = first;
+                while (epoch == pcmEpoch.get()) {
+                    if (b != null) {
+                        int off = 0;
+                        while (off < b.length && epoch == pcmEpoch.get()) {
+                            int n = track.write(b, off, b.length - off);
+                            if (n <= 0) break;
+                            off += n;
+                        }
+                        frames += b.length / 2;
+                    } else if (ps.done && ps.chunks.isEmpty()) break;
+                    b = ps.chunks.poll(50, java.util.concurrent.TimeUnit.MILLISECONDS);
+                }
+                // Let the buffered tail play out.
+                long end = System.currentTimeMillis() + (long) (frames * 1000 / rate / sp) + 1500;
+                while (epoch == pcmEpoch.get() && System.currentTimeMillis() < end) {
+                    int head;
+                    try { head = track.getPlaybackHeadPosition(); } catch (Exception e) { break; }
+                    if ((head & 0xFFFFFFFFL) >= frames) break;
+                    Thread.sleep(20);
+                }
+            } catch (Exception e) {
+                MicDoctor.log("Streamed voice playback problem (" + e.getClass().getSimpleName() + ")");
+            } finally {
+                pcmPlaying = false;
+                if (track != null) { try { track.stop(); } catch (Exception ignored) { } try { track.release(); } catch (Exception ignored) { } }
+                if (pcmTrack == track) pcmTrack = null;
+                boolean ok = played;
+                if (epoch == pcmEpoch.get() && ok) main.post(() -> {
+                    if (gen != generation.get()) return;
+                    spokenChars = part.offset + part.text.length();
+                    partDone();
+                });
+            }
+        }, "say-stream").start();
     }
 
     /** Main thread: one sentence finished. */
@@ -1679,8 +1981,8 @@ final class LiveConversation {
         if (!recognizerLangRefused) i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag());
         if (ai.offlineNow()) i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);   // 4.3 Offline mode
         // 3.9 Response speed: a hint to the recognizer (some phones ignore it).
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, (long) ResponseSpeed.silenceMs);
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, (long) ResponseSpeed.silenceMs);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, (long) ResponseSpeed.endpointMs());   // 4.4.15
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, (long) ResponseSpeed.endpointMs());
         try { recognizer.startListening(i); }
         catch (Exception e) { MicDoctor.log("Phone recognizer wouldn't start"); recognizer = null; if (running) main.postDelayed(this::listenOnce, 1500); }
     }

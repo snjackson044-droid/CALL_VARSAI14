@@ -36,6 +36,15 @@ final class ResponseSpeed {
     /** Set when the fast model failed (wrong name for this AI service): fall back to the main model for this session. */
     static volatile boolean fastModelBroken;
 
+    /**
+     * 4.4.15 Reply speed: Fast (default) answers within about 3 s of the end of your sentence: a shorter end-of-turn wait
+     * (FAST_ENDPOINT_MS, unless the silence slider was set by hand), a quick no-tools answer for simple questions, speaking
+     * from the first clause, his voice streamed as it is made, and a short "One sec." in his voice when a reply needs
+     * longer (tools, a web lookup). Normal is how 4.4.14 answered.
+     */
+    static volatile boolean replyFast = true;
+    static final int FAST_ENDPOINT_MS = 650, FAST_SHORT_GRACE_MS = 450, NORMAL_SHORT_GRACE_MS = 700;
+
     private ResponseSpeed() {}
 
     static void load(SharedPreferences p) {
@@ -48,7 +57,17 @@ final class ResponseSpeed {
         rate = p.getFloat("rate", 1.0f);
         fastModel = p.getString("speed_fast_model", DEFAULT_FAST_MODEL).trim();
         thoroughModel = p.getString("speed_thorough_model", "").trim();
+        replyFast = !"normal".equals(p.getString("reply_speed", "fast"));
     }
+
+    /** 4.4.15: the silence that ends a turn spoken to him directly. A hand-set (Custom) wait is always kept. */
+    static int endpointMs() {
+        if (replyFast && !CUSTOM.equals(preset)) return Math.min(silenceMs, FAST_ENDPOINT_MS);
+        return silenceMs;
+    }
+
+    /** 4.4.15: how much longer a very short fragment ("so", "and the") waits for the rest of the sentence. */
+    static int shortGraceMs() { return replyFast ? FAST_SHORT_GRACE_MS : NORMAL_SHORT_GRACE_MS; }
 
     /**
      * 4.4.4: 500 ms (Balanced) and 350 ms (Fast) ended his turn at ordinary mid-sentence pauses, so one sentence went out
@@ -134,6 +153,17 @@ final class ResponseSpeed {
     /** Builds the Response speed controls into form. Changes save at once; onChange runs after each one (may be null). */
     static void section(Activity a, LinearLayout form, SharedPreferences p, Runnable onChange) {
         load(p);
+        Ui.header(form, "Reply speed");
+        Ui.note(form, "Fast: he starts answering within about 3 seconds after you stop talking (a short \u201COne sec.\u201D in his "
+                + "voice when he needs to look something up). Normal: he waits a little longer and answers the way earlier versions did.");
+        TextView replyNow = Ui.note(form, "");
+        Button rFast = Ui.pill(a, "Fast", 0xFF34C759), rNormal = Ui.pill(a, "Normal", 0xFF2D7FF9);
+        form.addView(Ui.buttonRow(a, rFast, rNormal));
+        Runnable showReply = () -> replyNow.setText("Reply speed now: " + (replyFast ? "Fast" : "Normal"));
+        rFast.setOnClickListener(v -> { p.edit().putString("reply_speed", "fast").apply(); load(p); showReply.run(); if (onChange != null) onChange.run(); });
+        rNormal.setOnClickListener(v -> { p.edit().putString("reply_speed", "normal").apply(); load(p); showReply.run(); if (onChange != null) onChange.run(); });
+        showReply.run();
+
         Ui.header(form, "Response speed");
         Ui.note(form, "How quickly he answers on calls and after the wake word. Fast waits less after you stop talking, keeps "
                 + "replies to two sentences and uses a smaller, quicker model. Thorough waits longer and lets him say more.");
@@ -163,7 +193,8 @@ final class ResponseSpeed {
         show[0] = () -> {
             load(p);
             silence.setProgress((silenceMs - MIN_SILENCE) / 50);
-            silenceLabel.setText(String.format(Locale.US, "Wait after you stop talking: %.2f s", silenceMs / 1000f));
+            silenceLabel.setText(String.format(Locale.US, "Wait after you stop talking: %.2f s", silenceMs / 1000f)
+                    + (endpointMs() != silenceMs ? String.format(Locale.US, " (%.2f s with Reply speed Fast)", endpointMs() / 1000f) : ""));
             rateBar.setProgress(Math.round(rate * 10) - 5);
             rateLabel.setText(String.format(Locale.US, "Speaking speed: %.1fx", rate));
             String m = FAST.equals(preset) ? "a quicker model (" + fastModel + ")" : THOROUGH.equals(preset) && !thoroughModel.isEmpty()

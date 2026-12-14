@@ -170,6 +170,8 @@ final class TurnTaker {
     boolean userTalking() { return talking; }
     /** 4.4.4: how much speech (ms, not counting the silence after it) was in the turn that just finished. */
     int lastTalkMs() { return talkMs; }
+    /** 4.4.15: the silence (ms) that ended the turn that just finished: end of speech = now - this. */
+    int lastSilentMs() { return silentMs; }
     double levelDb() { return level; }
     /** 4.4.1: the room's noise floor right now, in dBFS (for the meter and the phantom check). */
     double noiseDb() { return Math.max(noise, floorMinDb); }

@@ -160,7 +160,7 @@ final class LiveRoomEar implements StudioMixer.RoomEar {
 
     private void loop() {
         TurnTaker tt = new TurnTaker();
-        tt.endOfTurnMs = 750;            // a natural pause between people
+        tt.endOfTurnMs = 750;            // a natural pause between people (4.4.15: 650 ms with Reply speed Fast, below)
         tt.maxUtteranceMs = 20000;
         short[] frame = new short[FRAME];
         short[] pend = new short[RATE];
@@ -181,12 +181,18 @@ final class LiveRoomEar implements StudioMixer.RoomEar {
                 boolean him = mixer.herAudible();
                 if (him) hisTail = now + 800;
                 boolean headphones = mixer.headphones;
+                // 4.4.15: Reply speed Fast ends a turn after 0.65 s of quiet (the short-fragment grace still joins "so..." + the rest)
+                tt.endOfTurnMs = ResponseSpeed.replyFast ? ResponseSpeed.FAST_ENDPOINT_MS : 750;
+                tt.shortGraceMs = ResponseSpeed.shortGraceMs();
                 // Echo-safe: on the loudspeaker the mic hears his voice, so it's ignored while he talks (and its tail).
                 if (!headphones && (him || now < hisTail)) java.util.Arrays.fill(frame, (short) 0);
                 int e = tt.feed(frame, FRAME, him, him);
                 roomTalking = tt.userTalking();
                 if (roomTalking) lastRoomVoiceAt = now;
                 switch (e) {
+                    case TurnTaker.USER_STARTED:
+                        host.ai().warmUp();   // 4.4.15: connection ready before the speech-to-text upload
+                        break;
                     case TurnTaker.BARGE_IN:
                         if (headphones && him) {   // someone talked over him: he stops (headphones only, no echo there)
                             MicDoctor.log("Room ear: someone talked over him; he stopped");
@@ -197,7 +203,8 @@ final class LiveRoomEar implements StudioMixer.RoomEar {
                         short[] pcm = tt.takeUtterance();
                         double floor = tt.noiseDb();
                         int talked = tt.lastTalkMs();
-                        if (pcm != null && pcm.length > RATE / 5) stt.execute(() -> writeDown(pcm, floor, talked));
+                        long spokeEnd = now - tt.lastSilentMs();   // 4.4.15 timing
+                        if (pcm != null && pcm.length > RATE / 5) stt.execute(() -> writeDown(pcm, floor, talked, spokeEnd));
                         break;
                     }
                     default: break;
@@ -209,8 +216,9 @@ final class LiveRoomEar implements StudioMixer.RoomEar {
 
     // ===================================================================== speech-to-text and the transcript
 
-    private void writeDown(short[] pcm, double floor, int talkMs) {
+    private void writeDown(short[] pcm, double floor, int talkMs, long spokeEnd) {
         if (!running) return;
+        long sttAt = System.currentTimeMillis();
         SttAudio.Prepared prep = SttAudio.prepare(pcm);
         String text = "";
         try {
@@ -229,10 +237,11 @@ final class LiveRoomEar implements StudioMixer.RoomEar {
         if (!running || text.isEmpty() || LiveConversation.garbled(text) || Phantom.isPhantom(text, pcm, floor)) return;
         // His own voice coming back through the mic is not someone in the room.
         if (System.currentTimeMillis() - lastHisLineAt < 6000 && LiveConversation.echoOf(text, lastHisLine)) return;
+        long sttMs = System.currentTimeMillis() - sttAt;
         String who = speakers.label(ctx, pcm);
         addTurn(who, text, false);
         state = who + ": " + Ui.clip(text, 80);
-        decide(who, text);
+        decide(who, text, spokeEnd, sttMs);
     }
 
     /** Called (stream thread) with each line he said on the stream. */
@@ -314,7 +323,7 @@ final class LiveRoomEar implements StudioMixer.RoomEar {
     /**
      * Decides whether he says something after this turn. Runs on the speech-to-text thread; the slow parts go to think.
      */
-    private void decide(String who, String text) {
+    private void decide(String who, String text, long spokeEnd, long sttMs) {
         if (mixer.herMuted) return;                                   // "Mute him": he listens, never speaks
         long now = System.currentTimeMillis();
         boolean called = addressed(text);
@@ -325,7 +334,10 @@ final class LiveRoomEar implements StudioMixer.RoomEar {
             int seq = turnSeq;
             think.execute(() -> {
                 try {
-                    if (!waitForFloor(15000, 500)) return;           // someone kept talking: let it go
+                    // 4.4.15: a direct question waits for 0.3 s of quiet with Reply speed Fast (was 0.5 s): the turn already
+                    // ended on a pause, so the old wait was mostly dead time. He still never starts while anyone talks.
+                    long floorAt = System.currentTimeMillis();
+                    if (!waitForFloor(15000, ResponseSpeed.replyFast ? 300 : 500)) return;   // someone kept talking: let it go
                     if (!running || mixer.herMuted) return;
                     // If he was called by name and the same person went on talking, it's one longer request: use the newest turn too.
                     String ask = text;
@@ -333,6 +345,9 @@ final class LiveRoomEar implements StudioMixer.RoomEar {
                     lastHimAt = System.currentTimeMillis();
                     unpromptedLast = false;
                     MicDoctor.log("Room ear: " + (called ? "called by name" : "follow-up question") + "; answering");
+                    ReplyTimer.roomSttMs = sttMs;
+                    ReplyTimer.roomFloorMs = System.currentTimeMillis() - floorAt;
+                    ReplyTimer.roomSpeechEnd = spokeEnd;
                     host.roomTurn(who, ask, contextNote(who));
                 } finally { pendingAddressed.decrementAndGet(); }
             });

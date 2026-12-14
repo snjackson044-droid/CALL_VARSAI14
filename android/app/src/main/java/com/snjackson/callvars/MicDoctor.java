@@ -329,7 +329,8 @@ final class MicDoctor {
         b.append("AI provider: ").append(Provider.gemini(p) ? "Gemini" : "OpenAI-compatible")
                 .append(" · OpenAI key ").append(Secrets.read(p, Secrets.OPENAI_KEY).trim().isEmpty() ? "not set" : "set")
                 .append(" · Gemini key ").append(Secrets.read(p, Secrets.GEMINI_KEY).trim().isEmpty() ? "not set" : "set").append('\n');
-        b.append("Whisper boost: ").append(Whisper.on(c) ? "on" : "off").append(" · response pause ").append(ResponseSpeed.silenceMs).append(" ms")
+        b.append("Whisper boost: ").append(Whisper.on(c) ? "on" : "off").append(" · response pause ").append(ResponseSpeed.endpointMs()).append(" ms")
+                .append(" · reply speed ").append(ResponseSpeed.replyFast ? "Fast" : "Normal")
                 .append(" · interrupting ").append(ResponseSpeed.bargeIn ? "on" : "off").append('\n');
         b.append("Key backup: ").append(KeyVault.statusLine(c)).append('\n');
         b.append("Speech-to-text: ").append(Provider.gemini(p) ? "Gemini " + p.getString("gemini_stt_model", Provider.GEMINI_STT_DEFAULT)
