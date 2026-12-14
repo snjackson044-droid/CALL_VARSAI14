@@ -1,5 +1,11 @@
 {
   "versions": [
+    {"version": "4.4.14", "date": "2026-12-14", "changes": [
+      "CallVars answers your chats",
+      "Turn on Answer my chats in Settings and CallVars replies for you in WhatsApp, Telegram, Slack, TextNow, MeetMe and Zoom chat, as the same CallVars you talk to on calls, using the recent messages for context",
+      "1:1 chats get an answer; in groups he only answers when someone says his name or replies to you. He never answers codes, bank or payment messages, and never sends money, codes, addresses or passwords",
+      "Every reply is saved in History, with Pause all there and in the notification. For calls in these apps, put the call on speaker and CallVars joins in"
+    ]},
     {"version": "4.4.13", "date": "2026-12-13", "changes": [
       "CallVars keeps listening and talking while you're live",
       "On stream he hears everyone near the phone (and a speakerphone caller), keeps a running transcript of who said what, and answers out loud into the stream when someone says his name or asks him something",

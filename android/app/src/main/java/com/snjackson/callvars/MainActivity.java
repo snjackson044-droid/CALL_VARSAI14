@@ -815,6 +815,8 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         EditText selfRepo = field(form, "Repo for his proposed code changes (owner/name of your fork; empty = off)", SelfChange.repo(this), false);
         // 4.4.5: CallVars answers its own inbox with the AI (off by default).
         Runnable saveAutoReply = EmailAutoReply.settingsSection(this, form);
+        // 4.4.14: CallVars answers his WhatsApp, Telegram, Slack, TextNow, MeetMe and Zoom chats (notification access).
+        ChatReply.settingsSection(this, form);
 
         // 3.6 features: updates, backup, remote, Replicate, Bluetooth, setup and help.
         Runnable saveFeatures = features.settingsSection(form);

@@ -65,6 +65,15 @@ final class HistoryHub {
         h1.addView(tags1); h2.addView(tags2);
         form.addView(h1); form.addView(h2);
         form.addView(Ui.buttonRow(a, Ui.pill(a, "\uD83C\uDF99 Guide me", StoreHub.BLUE, v -> guideMe()), Ui.pill(a, "Export all", StoreHub.GRAY, v -> exportAll())));
+        // 4.4.14: chat replies are logged here (app, contact, message, reply, time); one tap pauses them all.
+        if (ChatReply.disclosed(a)) {
+            android.widget.Button pc = Ui.pill(a, ChatReply.paused(a) ? "\u25B6 Resume chat replies" : "\u23F8 Pause all chat replies", StoreHub.ORANGE, null);
+            pc.setOnClickListener(v -> {
+                ChatReply.setPaused(a, !ChatReply.paused(a));
+                pc.setText(ChatReply.paused(a) ? "\u25B6 Resume chat replies" : "\u23F8 Pause all chat replies");
+            });
+            form.addView(Ui.buttonRow(a, pc));
+        }
         List<HistoryDb.Conv> list = db.list(search, tag, pinned, fav, 0, 0, 300);
         Ui.note(form, list.size() + " conversation(s)" + (search.isEmpty() ? "" : " matching \u201C" + search + "\u201D"));
         for (HistoryDb.Conv c : list) {

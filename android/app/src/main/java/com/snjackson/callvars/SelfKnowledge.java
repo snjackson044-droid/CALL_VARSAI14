@@ -184,6 +184,9 @@ final class SelfKnowledge {
         s.add("Email: " + (mail ? "set up (read inbox, send with a yes)" : "not set up yet (Settings: email address and app password)"));
         boolean ar = prefs.getBoolean(EmailAutoReply.PREF_ON, false);
         s.add("Email auto-reply: " + (ar ? "on" : "off") + " (it answers incoming email for the user; they control it in Settings)");
+        s.add("Answer my chats (4.4.14): " + (ChatReply.disclosed(c) && ChatReply.accessGranted(c) && ChatReply.masterOn(c)
+                ? (ChatReply.paused(c) ? "paused" : "on") : "off") + " (you answer his WhatsApp, Telegram, Slack, TextNow, MeetMe and "
+                + "Zoom chats through their notifications; he sets it up in Settings > Answer my chats and pauses it in History)");
         s.add("Calendar: reads and adds events on the phone's calendars (needs the calendar permission)");
         boolean openai = !prefs.getString("provider", "").equals(Provider.GEMINI) || !Secrets.get(c, Secrets.OPENAI_KEY).trim().isEmpty();
         s.add("AI service: " + (prefs.getString("provider", Provider.OPENAI).equals(Provider.GEMINI) ? "Gemini" : "OpenAI-compatible")
