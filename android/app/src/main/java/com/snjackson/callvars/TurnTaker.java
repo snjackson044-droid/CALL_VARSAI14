@@ -177,7 +177,11 @@ final class TurnTaker {
     double noiseDb() { return Math.max(noise, floorMinDb); }
 
     short[] takeUtterance() {
-        short[] out = Arrays.copyOf(utt, uttLen);
+        // 4.4.16: with a long end-of-turn wait (3-10 s) the turn ends with seconds of silence; keep 300 ms of it so
+        // speech-to-text gets speech, not a long quiet tail (which also invites made-up words). Short waits are unchanged.
+        int len = uttLen;
+        if (!talking && silentMs > 1000) len = Math.max(0, uttLen - (int) ((silentMs - 300) * (long) SAMPLE_RATE / 1000));
+        short[] out = Arrays.copyOf(utt, len);
         uttLen = 0;
         return out;
     }

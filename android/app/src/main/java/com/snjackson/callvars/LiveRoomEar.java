@@ -160,7 +160,9 @@ final class LiveRoomEar implements StudioMixer.RoomEar {
 
     private void loop() {
         TurnTaker tt = new TurnTaker();
-        tt.endOfTurnMs = 750;            // a natural pause between people (4.4.15: 650 ms with Reply speed Fast, below)
+        tt.endOfTurnMs = 750;            // a natural pause between people (4.4.15: 650 ms with Reply speed Fast, below).
+                                         // 4.4.16: this only splits the room's transcript into turns; a direct question
+                                         // still waits the user's "Wait after you stop talking" before he answers (decide)
         tt.maxUtteranceMs = 20000;
         short[] frame = new short[FRAME];
         short[] pend = new short[RATE];
@@ -334,10 +336,12 @@ final class LiveRoomEar implements StudioMixer.RoomEar {
             int seq = turnSeq;
             think.execute(() -> {
                 try {
-                    // 4.4.15: a direct question waits for 0.3 s of quiet with Reply speed Fast (was 0.5 s): the turn already
-                    // ended on a pause, so the old wait was mostly dead time. He still never starts while anyone talks.
+                    // 4.4.16: a direct question waits until the room has been quiet for the user's "Wait after you stop
+                    // talking" (3-10 s, counted from the last voice, so the turn's own pause counts toward it). 4.4.15 used
+                    // 0.3 s / 0.5 s. He still never starts while anyone talks; the 15 s limit is on top of the wait.
                     long floorAt = System.currentTimeMillis();
-                    if (!waitForFloor(15000, ResponseSpeed.replyFast ? 300 : 500)) return;   // someone kept talking: let it go
+                    int quiet = ResponseSpeed.endpointMs();
+                    if (!waitForFloor(15000 + quiet, quiet)) return;   // someone kept talking: let it go
                     if (!running || mixer.herMuted) return;
                     // If he was called by name and the same person went on talking, it's one longer request: use the newest turn too.
                     String ask = text;

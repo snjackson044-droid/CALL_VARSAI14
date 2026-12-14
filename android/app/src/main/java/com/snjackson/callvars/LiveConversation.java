@@ -547,6 +547,7 @@ final class LiveConversation {
                 rt.note = "room ear: speech-to-text " + ReplyTimer.roomSttMs + " ms, waited for the floor " + ReplyTimer.roomFloorMs + " ms";
             }
             ReplyTimer.roomSpeechEnd = 0;
+            rt.endpoint = System.currentTimeMillis();   // 4.4.16: the room ear already waited out the user's wait (floor wait)
             timer = rt;
             prepareFillers();
             typedNow = false;
@@ -1065,7 +1066,8 @@ final class LiveConversation {
                 }
                 boost.process(frame, n);
                 if (turns.userTalking()) boost.noteSpeech();
-                turns.endOfTurnMs = ResponseSpeed.endpointMs();   // 3.9 Response speed (4.4.15: Reply speed Fast = 0.65 s)
+                turns.endOfTurnMs = ResponseSpeed.endpointMs();   // 3.9 Response speed (4.4.16: the user's 3-10 s wait, never shortened)
+                turns.maxUtteranceMs = 20000 + turns.endOfTurnMs;   // 4.4.16: a long wait's pauses don't eat the 20 s of speech
                 turns.shortGraceMs = ResponseSpeed.shortGraceMs();
                 if (!replying && (now < echoUntil || audible))
                     java.util.Arrays.fill(frame, 0, n, (short) 0);   // his own little sounds, not you
@@ -1640,7 +1642,11 @@ final class LiveConversation {
         if (t != null && t.gen == generation.get() && t.firstAudio == 0) t.audioStarted();
     }
 
-    /** By this long after the end of speech, a turn with nothing to say yet gets "One sec." (target: a sound within 3 s). */
+    /**
+     * By this long after the turn ended, a turn with nothing to say yet gets "One sec.". 4.4.16: counted from the end of
+     * the user's "Wait after you stop talking" (the endpoint), not from when he stopped talking, so a long wait never brings
+     * the filler early.
+     */
     static final long FILLER_AT_MS = 2400;
     private static final String[] QUICK_FILLERS = {"One sec.", "Let me check."};   // [0] thinking, [1] tools / web lookup
     private final java.util.Map<String, Object[]> tapFillers = new java.util.concurrent.ConcurrentHashMap<>();
@@ -1695,11 +1701,15 @@ final class LiveConversation {
         }, "fillers").start();
     }
 
-    /** Main thread: at FILLER_AT_MS after the end of speech, says "One sec." if nothing has started. */
+    /** Main thread: at FILLER_AT_MS after the wait after he stopped talking ended, says "One sec." if nothing has started. */
     private void scheduleFiller(int gen) {
         ReplyTimer t = timerFor(gen);
-        long start = t != null && t.speechEnd > 0 ? t.speechEnd : System.currentTimeMillis();
-        long wait = Math.max(0, start + FILLER_AT_MS - System.currentTimeMillis());
+        long now = System.currentTimeMillis();
+        // 4.4.16: from the endpoint (the wait is over); without one, end of speech + the wait; else now (phone recognizer
+        // results arrive after its own silence wait, so now is already past it).
+        long start = t != null && t.endpoint > 0 ? t.endpoint
+                : t != null && t.speechEnd > 0 ? Math.max(now, t.speechEnd + ResponseSpeed.endpointMs()) : now;
+        long wait = Math.max(0, start + FILLER_AT_MS - now);
         main.postDelayed(() -> fillerNow(gen, false), wait);
     }
 

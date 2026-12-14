@@ -21,12 +21,16 @@ import java.util.Locale;
  */
 final class ResponseSpeed {
     static final String FAST = "fast", BALANCED = "balanced", THOROUGH = "thorough", CUSTOM = "custom";
-    /** Silence wait limits (ms). 3.8 always waited 650 ms. */
-    static final int MIN_SILENCE = 300, MAX_SILENCE = 2000;
+    /**
+     * Silence wait limits (ms). 3.8 always waited 650 ms. 4.4.16: "Wait after you stop talking" runs 3.00 s to 10.00 s in
+     * 0.25 s steps (default 3.00 s) and is the one end-of-turn wait everywhere (calls, the wake-word conversation, a direct
+     * question while live). No preset or Reply speed setting shortens it.
+     */
+    static final int MIN_SILENCE = 3000, MAX_SILENCE = 10000, SILENCE_STEP = 250, DEFAULT_SILENCE = 3000;
     static final String DEFAULT_FAST_MODEL = "gpt-4.1-nano";
 
     static volatile String preset = BALANCED;
-    static volatile int silenceMs = 800;   // 4.4.4: was 500 (see defaultSilence)
+    static volatile int silenceMs = DEFAULT_SILENCE;   // 4.4.16: 3.00 s (4.4.4: 800 ms, before that 500)
     static volatile int maxSentences = 3;
     static volatile boolean stream = true;
     static volatile boolean bargeIn = true;
@@ -37,8 +41,8 @@ final class ResponseSpeed {
     static volatile boolean fastModelBroken;
 
     /**
-     * 4.4.15 Reply speed: Fast (default) answers within about 3 s of the end of your sentence: a shorter end-of-turn wait
-     * (FAST_ENDPOINT_MS, unless the silence slider was set by hand), a quick no-tools answer for simple questions, speaking
+     * 4.4.15 Reply speed: Fast (default) answers quickly once the wait after you stop talking is over (4.4.16: it no longer
+     * shortens that wait; FAST_ENDPOINT_MS is only the room ear's pause between people): a quick no-tools answer for simple questions, speaking
      * from the first clause, his voice streamed as it is made, and a short "One sec." in his voice when a reply needs
      * longer (tools, a web lookup). Normal is how 4.4.14 answered.
      */
@@ -49,8 +53,9 @@ final class ResponseSpeed {
 
     static void load(SharedPreferences p) {
         migrate444(p);
+        migrate4416(p);
         preset = p.getString("speed_preset", BALANCED);
-        silenceMs = clamp(p.getInt("speed_silence_ms", defaultSilence(preset)), MIN_SILENCE, MAX_SILENCE);
+        silenceMs = snap(p.getInt("speed_silence_ms", DEFAULT_SILENCE));
         maxSentences = p.getInt("speed_max_sentences", defaultSentences(preset));
         stream = p.getBoolean("speed_stream", true);
         bargeIn = p.getBoolean("speed_barge_in", true);
@@ -60,10 +65,27 @@ final class ResponseSpeed {
         replyFast = !"normal".equals(p.getString("reply_speed", "fast"));
     }
 
-    /** 4.4.15: the silence that ends a turn spoken to him directly. A hand-set (Custom) wait is always kept. */
-    static int endpointMs() {
-        if (replyFast && !CUSTOM.equals(preset)) return Math.min(silenceMs, FAST_ENDPOINT_MS);
-        return silenceMs;
+    /**
+     * The silence that ends a turn spoken to him directly: the "Wait after you stop talking" value, exactly. 4.4.16: Reply
+     * speed Fast and the presets no longer shorten it (4.4.15 cut it to 0.65 s), and it is never below 3.00 s.
+     */
+    static int endpointMs() { return snap(silenceMs); }
+
+    /** 4.4.16: into 3.00..10.00 s on the 0.25 s grid. */
+    static int snap(int ms) {
+        int v = clamp(ms, MIN_SILENCE, MAX_SILENCE);
+        return MIN_SILENCE + Math.round((v - MIN_SILENCE) / (float) SILENCE_STEP) * SILENCE_STEP;
+    }
+
+    private static final String MIGRATED_4416 = "speed_silence_migrated_4416";
+
+    /** 4.4.16, once: a saved wait below 3.00 s (every 4.4.15 value was 0.30..2.00 s) is saved as 3.00 s. */
+    private static void migrate4416(SharedPreferences p) {
+        if (p.getBoolean(MIGRATED_4416, false)) return;
+        SharedPreferences.Editor e = p.edit().putBoolean(MIGRATED_4416, true);
+        if (p.contains("speed_silence_ms") && p.getInt("speed_silence_ms", DEFAULT_SILENCE) < MIN_SILENCE)
+            e.putInt("speed_silence_ms", MIN_SILENCE);
+        e.apply();
     }
 
     /** 4.4.15: how much longer a very short fragment ("so", "and the") waits for the rest of the sentence. */
@@ -110,10 +132,12 @@ final class ResponseSpeed {
         }
     }
 
-    /** Applies a preset: silence wait, reply length and (through chatModel) the model. Streaming stays as the user set it. */
+    /**
+     * Applies a preset: reply length and (through chatModel) the model. Streaming stays as the user set it. 4.4.16: the
+     * wait after you stop talking is the user's own setting and a preset no longer changes it.
+     */
     static void applyPreset(SharedPreferences p, String which) {
         p.edit().putString("speed_preset", which)
-                .putInt("speed_silence_ms", defaultSilence(which))
                 .putInt("speed_max_sentences", defaultSentences(which)).apply();
         load(p);
     }
@@ -154,8 +178,9 @@ final class ResponseSpeed {
     static void section(Activity a, LinearLayout form, SharedPreferences p, Runnable onChange) {
         load(p);
         Ui.header(form, "Reply speed");
-        Ui.note(form, "Fast: he starts answering within about 3 seconds after you stop talking (a short \u201COne sec.\u201D in his "
-                + "voice when he needs to look something up). Normal: he waits a little longer and answers the way earlier versions did.");
+        Ui.note(form, "He waits the time you set below under \u201CWait after you stop talking\u201D, then starts answering. Fast: once "
+                + "that wait is over he starts answering quickly (a short \u201COne sec.\u201D in his voice when he needs to look something "
+                + "up). Normal: he answers the way earlier versions did.");
         TextView replyNow = Ui.note(form, "");
         Button rFast = Ui.pill(a, "Fast", 0xFF34C759), rNormal = Ui.pill(a, "Normal", 0xFF2D7FF9);
         form.addView(Ui.buttonRow(a, rFast, rNormal));
@@ -165,8 +190,9 @@ final class ResponseSpeed {
         showReply.run();
 
         Ui.header(form, "Response speed");
-        Ui.note(form, "How quickly he answers on calls and after the wake word. Fast waits less after you stop talking, keeps "
-                + "replies to two sentences and uses a smaller, quicker model. Thorough waits longer and lets him say more.");
+        Ui.note(form, "How he answers on calls and after the wake word. Fast keeps replies to two sentences and uses a smaller, "
+                + "quicker model; Thorough lets him say more. The wait after you stop talking (3 to 10 seconds) is yours to set "
+                + "and no preset changes it.");
         TextView now = Ui.note(form, "");
         Button fast = Ui.pill(a, "Fast", 0xFF34C759), bal = Ui.pill(a, "Balanced", 0xFF2D7FF9), thor = Ui.pill(a, "Thorough", 0xFF8E5CF6);
         form.addView(Ui.buttonRow(a, fast, bal, thor));
@@ -174,7 +200,7 @@ final class ResponseSpeed {
         TextView silenceLabel = Ui.label(a, "", 14, 0xFF222222);
         form.addView(silenceLabel);
         SeekBar silence = new SeekBar(a);
-        silence.setMax((MAX_SILENCE - MIN_SILENCE) / 50);
+        silence.setMax((MAX_SILENCE - MIN_SILENCE) / SILENCE_STEP);   // 4.4.16: 3.00 to 10.00 s, 0.25 s steps
         form.addView(silence);
 
         TextView rateLabel = Ui.label(a, "", 14, 0xFF222222);
@@ -192,9 +218,8 @@ final class ResponseSpeed {
         Runnable[] show = new Runnable[1];
         show[0] = () -> {
             load(p);
-            silence.setProgress((silenceMs - MIN_SILENCE) / 50);
-            silenceLabel.setText(String.format(Locale.US, "Wait after you stop talking: %.2f s", silenceMs / 1000f)
-                    + (endpointMs() != silenceMs ? String.format(Locale.US, " (%.2f s with Reply speed Fast)", endpointMs() / 1000f) : ""));
+            silence.setProgress((endpointMs() - MIN_SILENCE) / SILENCE_STEP);
+            silenceLabel.setText(String.format(Locale.US, "Wait after you stop talking: %.2f s", endpointMs() / 1000f));
             rateBar.setProgress(Math.round(rate * 10) - 5);
             rateLabel.setText(String.format(Locale.US, "Speaking speed: %.1fx", rate));
             String m = FAST.equals(preset) ? "a quicker model (" + fastModel + ")" : THOROUGH.equals(preset) && !thoroughModel.isEmpty()
@@ -208,11 +233,12 @@ final class ResponseSpeed {
         thor.setOnClickListener(v -> { applyPreset(p, THOROUGH); show[0].run(); });
         silence.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int v, boolean user) {
-                if (user) silenceLabel.setText(String.format(Locale.US, "Wait after you stop talking: %.2f s", (MIN_SILENCE + v * 50) / 1000f));
+                if (user) silenceLabel.setText(String.format(Locale.US, "Wait after you stop talking: %.2f s", (MIN_SILENCE + v * SILENCE_STEP) / 1000f));
             }
             @Override public void onStartTrackingTouch(SeekBar s) {}
             @Override public void onStopTrackingTouch(SeekBar s) {
-                p.edit().putInt("speed_silence_ms", MIN_SILENCE + s.getProgress() * 50).putString("speed_preset", CUSTOM).apply();
+                // 4.4.16: the wait is its own setting; moving it no longer switches the preset to Custom (model / length stay)
+                p.edit().putInt("speed_silence_ms", MIN_SILENCE + s.getProgress() * SILENCE_STEP).apply();
                 show[0].run();
             }
         });

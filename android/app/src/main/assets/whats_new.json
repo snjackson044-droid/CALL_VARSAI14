@@ -1,5 +1,9 @@
 {
   "versions": [
+    {"version": "4.4.16", "date": "2026-12-14", "changes": [
+      "You set how long he waits after you stop talking",
+      "Settings > Response speed > \u201CWait after you stop talking\u201D now runs from 3 to 10 seconds (default 3). He waits that long on calls, after the wake word, and when someone asks him something while you're live, then starts answering quickly. A short \u201COne sec.\u201D only comes after that wait, never during it"
+    ]},
     {"version": "4.4.15", "date": "2026-12-14", "changes": [
       "CallVars answers faster",
       "With Reply speed on Fast (the new default, in Settings under Reply speed) he starts answering within about 3 seconds after you stop talking: on calls, after the wake word, and when someone asks him something while you're live",
