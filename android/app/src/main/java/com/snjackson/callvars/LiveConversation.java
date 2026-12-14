@@ -579,6 +579,7 @@ final class LiveConversation {
         String text = capped(clean);
         if (!ttsReady) { main.postDelayed(() -> say(text), 300); return; }
         currentReply = text;
+        FaceBus.replyText(text, false);   // 4.4.19: mouth shapes and expressions from what he says
         buildCaptions(text);
         spokenChars = 0;
         touch();
@@ -699,6 +700,7 @@ final class LiveConversation {
             return;
         }
         currentReply = text;
+        FaceBus.replyText(text, false);   // 4.4.19: mouth shapes and expressions from what he says
         buildCaptions(text);
         spokenChars = 0;
         touch();
@@ -854,7 +856,7 @@ final class LiveConversation {
             } else return;
             spokenChars = end;
             String r = currentReply;
-            if (start < end && end <= r.length()) face.setWord(r.substring(start, end));
+            if (start < end && end <= r.length()) { FaceBus.spokenWord(start, end); face.setWord(r.substring(start, end)); }   // 4.4.19
             ui.liveCaption(captionAt(start));
         }
 
@@ -1563,6 +1565,7 @@ final class LiveConversation {
         if (!ttsReady && aiVoice.isEmpty() && voiceTap == null) { main.postDelayed(() -> speakPart(gen, text), 200); return; }
         int offset = currentReply.isEmpty() ? 0 : currentReply.length() + 1;
         currentReply = currentReply.isEmpty() ? text : currentReply + " " + text;
+        FaceBus.replyText(currentReply, offset > 0);   // 4.4.19
         buildCaptions(currentReply);
         touch();
         partsPending++;

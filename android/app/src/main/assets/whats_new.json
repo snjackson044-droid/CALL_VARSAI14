@@ -1,5 +1,14 @@
 {
   "versions": [
+    {"version": "4.4.19", "date": "2026-12-14", "changes": [
+      "A more lifelike face",
+      "The face now has a Real look, and it's the new default. It looks like a real man, but it's an AI-generated face, not a real person",
+      "He moves more: small nods, head tilts, a gentle sway, breathing, and little head movements while he talks. He blinks every few seconds",
+      "He shows how he feels: a soft smile while he listens, a bigger smile at good news, a laugh at a joke, a concerned look when something's wrong, raised eyebrows at a question or a surprise, and a glance up while he thinks",
+      "His mouth makes the shapes of what he's saying (like \u201Cah\u201D, \u201Coh\u201D, \u201Cee\u201D, \u201Cmm\u201D and \u201Cf\u201D), and his eyebrows lift on the words he stresses",
+      "The Real look shows on the Face screen, in the small face on the call screen, and as his picture in Live Studio. On a stream the \u201CAI co-host\u201D label always shows with it",
+      "Classic, Warm and Robot are still there in Settings > Face & reactions. The face only moves while it's on screen"
+    ]},
     {"version": "4.4.18", "date": "2026-12-14", "changes": [
       "A face that listens while you talk",
       "Open it from More > Face screen. It's a drawn character (three looks: Classic, Warm, Robot), not a real person. It blinks and breathes, nods at your pauses, raises its eyebrows when your voice goes up like a question, looks away while he thinks, moves its mouth with his voice, and goes still and looks at you when you cut in",

@@ -48,7 +48,7 @@ final class FaceBus {
         mood = m;
         moodAt = now();
         if (m == THINKING) glanceAt = moodAt;
-        if (m != SPEAKING) talking = false;
+        if (m != SPEAKING) { talking = false; textPause(); }
     }
 
     static void nod(float strength) {
@@ -68,6 +68,7 @@ final class FaceBus {
         long t = now();
         interruptedAt = t;
         talking = false;
+        textRunning = false;
         clearMouth();
         mood = INTERRUPTED;
         moodAt = t;
@@ -85,10 +86,160 @@ final class FaceBus {
 
     static void talking(boolean on) {
         talking = on;
-        if (!on) clearMouth();
+        if (on) textGo();
+        if (!on) { clearMouth(); textPause(); }
     }
 
-    static void word() { wordAt = now(); talking = true; }
+    static void word() { wordAt = now(); talking = true; textGo(); }
+
+    // ---- 4.4.19: expressions for the Real face (laugh, concern, surprise, stressed words) and visemes from his text ----
+
+    static volatile long laughAt = -100000, concernAt = -100000, surpriseAt = -100000, emphasisAt = -100000;
+    static volatile float laughStrength = 1f, concernStrength = 1f;
+
+    static void laugh(float strength) {
+        long t = now();
+        if (t - concernAt < 6000) return;                 // never laugh right after something sad
+        laughStrength = Math.max(0.3f, Math.min(1f, strength));
+        laughAt = t;
+    }
+    static void concern(float strength) {
+        long t = now();
+        concernStrength = Math.max(0.3f, Math.min(1f, strength));
+        concernAt = t;
+        if (t - laughAt < 2500) laughAt = -100000;        // a sad word stops a laugh
+    }
+    static void surprise() { surpriseAt = now(); }
+    static void emphasis() { emphasisAt = now(); }
+
+    static final int V_REST = 0, V_MM = 1, V_FV = 2, V_OH = 3, V_EE = 4, V_AH = 5, V_AAH = 6;
+    /** How far his voice has got through the reply text, in characters: set exactly by word timing when the voice
+     *  reports it, otherwise estimated at a normal speaking rate from when he started. */
+    private static volatile String replyText = "";
+    private static volatile int basePos, toneDone;
+    private static volatile long baseAt;
+    private static volatile boolean textRunning;
+    static final float CHARS_PER_MS = 0.0145f;           // about 14.5 characters a second
+
+    /** The text he is about to say (append = another part of the same reply). */
+    static void replyText(String text, boolean append) {
+        if (text == null) text = "";
+        synchronized (FaceBus.class) {
+            if (!append) { basePos = 0; toneDone = 0; textRunning = false; }
+            replyText = text;
+        }
+    }
+
+    /** His voice just reached [start, end) of the reply text (word timing from the system voice). */
+    static void spokenWord(int start, int end) {
+        synchronized (FaceBus.class) { basePos = start; baseAt = now(); textRunning = true; }
+    }
+
+    /** First sign his voice is coming out: the text position starts moving. */
+    private static void textGo() {
+        if (!textRunning && !replyText.isEmpty()) { baseAt = now(); textRunning = true; }
+    }
+
+    /** His voice paused (end of a part): keep the place in the text so the next part carries on from there. */
+    private static void textPause() {
+        synchronized (FaceBus.class) {
+            if (textRunning) {
+                int p = basePos + (int) Math.max(0, (now() - baseAt) * CHARS_PER_MS);
+                basePos = Math.min(p, replyText.length());
+            }
+            textRunning = false;
+        }
+    }
+
+    /** Character index he is saying at time t, or -1 when no text is running. */
+    static int textPos(long t) {
+        String r = replyText;
+        if (!textRunning || r.isEmpty() || !(talking || mood == SPEAKING)) return -1;
+        int p = basePos + (int) Math.max(0, (t - baseAt) * CHARS_PER_MS);
+        // word timing may lag; never run more than ~2 words past the last exact report
+        return p >= r.length() ? -1 : p;
+    }
+
+    /** The mouth shape for the letter he is saying at t, or -1. */
+    static int visemeAt(long t) {
+        int p = textPos(t);
+        if (p < 0) return -1;
+        String r = replyText;
+        char c = Character.toLowerCase(r.charAt(p));
+        char n = p + 1 < r.length() ? Character.toLowerCase(r.charAt(p + 1)) : ' ';
+        return viseme(c, n);
+    }
+
+    static int viseme(char c, char next) {
+        switch (c) {
+            case 'm': case 'b': case 'p': return V_MM;
+            case 'f': case 'v': return V_FV;
+            case 'o': case 'u': case 'w': case 'q': return V_OH;
+            case 'e': case 'i': case 'y': return V_EE;
+            case 'a': return V_AAH;
+            case 'c': case 's': return next == 'h' ? V_EE : V_AH;   // "ch", "sh": teeth
+            case 'j': case 'z': case 'x': return V_EE;
+            default:
+                if (Character.isLetterOrDigit(c)) return V_AH;
+                return V_REST;                                      // space / punctuation: lips come together
+        }
+    }
+
+    private static final java.util.regex.Pattern WORD = java.util.regex.Pattern.compile("[\\p{L}\\p{N}']+");
+    private static final java.util.Set<String> LAUGH = set("haha", "hahaha", "hahahaha", "ha", "heh", "hehe", "lol", "lmao", "lmfao", "rofl");
+    private static final java.util.Set<String> GOOD = set("great", "awesome", "amazing", "love", "loved", "glad", "nice", "cool", "happy",
+            "excited", "perfect", "yay", "fantastic", "congrats", "congratulations", "wonderful", "beautiful", "fun", "funny", "thanks",
+            "welcome", "sweet", "dope", "fire", "lit", "proud", "enjoy", "delicious", "brilliant", "excellent", "good");
+    private static final java.util.Set<String> SAD = set("sorry", "unfortunately", "sadly", "sad", "worried", "worry", "sick", "hurt",
+            "pain", "terrible", "awful", "loss", "lost", "died", "death", "passed", "funeral", "problem", "trouble", "afraid", "scared",
+            "careful", "bad", "wrong", "failed", "broke", "broken", "stressed", "tough", "hard", "rough", "miss", "crash", "accident", "emergency");
+    private static final java.util.Set<String> WOW = set("wow", "whoa", "woah", "omg", "really", "seriously", "no way", "dang", "damn", "geez");
+    private static final java.util.Set<String> STRESS = set("really", "very", "so", "totally", "absolutely", "definitely", "never", "always",
+            "huge", "best", "exactly", "seriously", "everything", "nothing", "only", "most", "super", "important", "must", "need");
+
+    private static java.util.Set<String> set(String... w) { return new java.util.HashSet<>(java.util.Arrays.asList(w)); }
+
+    /** Fires the expressions for the words his voice has finished saying since last time. Called by the Real face each frame. */
+    static void advanceTone(long t) {
+        int p = textPos(t);
+        String r = replyText;
+        if (p < 0 || r.isEmpty()) return;
+        int from = Math.max(0, Math.min(toneDone, r.length()));
+        if (p <= from) return;
+        java.util.regex.Matcher m = WORD.matcher(r);
+        m.region(from, r.length());                       // from is always the end of a word already handled
+        int done = from;
+        while (m.find()) {
+            if (m.end() > p + 1) break;                    // not finished saying this one yet
+            char after = m.end() < r.length() ? r.charAt(m.end()) : ' ';
+            toneWord(m.group().toLowerCase(java.util.Locale.US), m.group(), after, true);
+            done = m.end();
+        }
+        synchronized (FaceBus.class) { if (done > toneDone) toneDone = done; }
+    }
+
+    private static void toneWord(String w, String raw, char after, boolean his) {
+        if (LAUGH.contains(w)) { laugh(his ? 1f : 0.6f); return; }
+        if (SAD.contains(w)) { concern(his ? 0.9f : 0.7f); return; }
+        if (WOW.contains(w) && (after == '!' || after == '?' || "wow".equals(w) || "whoa".equals(w) || "woah".equals(w) || "omg".equals(w))) {
+            surprise(); return;
+        }
+        if (GOOD.contains(w)) smile(his ? 0.85f : 0.6f);
+        boolean caps = raw.length() > 1 && raw.equals(raw.toUpperCase(java.util.Locale.US)) && !raw.equals(raw.toLowerCase(java.util.Locale.US));
+        if (his && (after == '!' || caps || STRESS.contains(w))) emphasis();
+        if (after == '?' && his) brows();
+    }
+
+    /** What the person has said so far in this turn (the early transcript): smiles, laughs, concern and surprise. */
+    static void heard(String text) {
+        if (text == null || text.isEmpty()) return;
+        String tail = text.length() > 160 ? text.substring(text.length() - 160) : text;
+        java.util.regex.Matcher m = WORD.matcher(tail);
+        while (m.find()) {
+            char after = m.end() < tail.length() ? tail.charAt(m.end()) : ' ';
+            toneWord(m.group().toLowerCase(java.util.Locale.US), m.group(), after, false);
+        }
+    }
 
     // ---- lip-sync: a short timeline of his own voice's loudness, filled from the audio as it goes out ----
 
@@ -127,6 +278,7 @@ final class FaceBus {
             }
             writeEnd = start;
         }
+        textGo();
     }
 
     /** A whole clip of 16-bit PCM that starts playing about now (the live-stream voice). */
@@ -144,6 +296,7 @@ final class FaceBus {
             }
             writeEnd = start;
         }
+        textGo();
     }
 
     /** A loudness reading taken right now (from the system's visualizer on a playing file). */

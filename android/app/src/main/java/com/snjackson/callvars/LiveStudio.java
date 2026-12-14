@@ -247,7 +247,7 @@ final class LiveStudio implements LiveChat.Listener {
         if (act.size() > 1) m.append("Each destination uploads its own copy: about ").append(String.format(Locale.US, "%.1f", act.size() * kbps / 1000.0))
                 .append(" Mbps upload in total. On mobile data, pick 480p or one destination (or use Restream.io as a relay).\n\n");
         m.append(q[1]).append(portrait() ? ", vertical" : ", horizontal").append(rec ? ". Also recording to the phone." : ".").append("\n\n");
-        m.append(video.disclosure ? "The \"AI co-host\" label is on (platforms ask creators to label realistic AI content)."
+        m.append(video.disclosure || FaceSettings.realOnStream() ? "The \"AI co-host\" label is on (platforms ask creators to label realistic AI content)."
                 : "The AI label is OFF. Most platforms require you to disclose realistic AI content; consider turning it on.");
         if (solo) m.append("\n\nSolo mode: he hosts alone on your topic and stops by himself after ")
                 .append(prefs.getInt("live_solo_max", 60)).append(" minutes.");
@@ -1024,7 +1024,7 @@ final class LiveStudio implements LiveChat.Listener {
             b.append("  \u00B7 no key yet: ");
             for (int i = 0; i < missing.size(); i++) b.append(i > 0 ? ", " : "").append(missing.get(i).preset.name);
         }
-        b.append(video.disclosure ? "  \u00B7 AI label on" : "  \u00B7 AI label OFF");
+        b.append(video.disclosure || FaceSettings.realOnStream() ? "  \u00B7 AI label on" : "  \u00B7 AI label OFF");
         return b.append("\nStart from this Go Live, not the Facebook / YouTube / TikTok app: CallVars sends the stream and presses Go live on each page for you.").toString();
     }
 
@@ -1115,6 +1115,7 @@ final class LiveStudio implements LiveChat.Listener {
             prefs.edit().putString("live_title", video.title).putString("live_subtitle", video.subtitle).putString("live_brb", video.brbText).apply();
         })));
         Switch disc = sw(form, "\"AI co-host\" label on stream (recommended)", video.disclosure);
+        if (FaceSettings.realOnStream()) Ui.note(form, "The Real face is his picture, so the AI label stays on the stream even if you turn this off.");
         disc.setOnCheckedChangeListener((b, on) -> {
             if (!on) new AlertDialog.Builder(a).setTitle("Turn off the AI label?").setMessage("TikTok, YouTube, Instagram/Facebook and others require "
                     + "labeling realistic AI-generated content. Keep it on unless your stream already discloses it another way.")

@@ -12,7 +12,9 @@ import android.graphics.Shader;
 import java.util.Random;
 
 /**
- * 4.4.18: the drawn face that reacts while you talk. An original cartoon character in three looks (Classic, Warm, Robot),
+ * 4.4.18: the drawn face that reacts while you talk. 4.4.19: the Real look is drawn by RealFace (photo layers); the
+ * drawn looks below stay selectable.
+ * An original cartoon character in three looks (Classic, Warm, Robot),
  * drawn with plain Canvas shapes, so it costs little to draw and needs no 3D, no model files and no real person's likeness.
  *
  * It reads FaceBus each frame: idle (blinks, breathes, sways, eyes drift), listening (nods at your pauses, eyebrows up at a
@@ -51,13 +53,19 @@ final class AvatarFace {
     private static final int[] IRIS = {0xFF3B6EA5, 0xFF5A3A1E, 0xFF35E6FF};
     private static final int[] LIP = {0xFFB35A5E, 0xFF7E3A33, 0xFF35E6FF};
 
+    private RealFace real;   // 4.4.19: the photoreal look
+
     /** Draws the face into the rectangle 0,0,w,h of the canvas. Safe on any thread that owns the canvas. */
     void draw(Canvas c, int w, int h) {
         if (w <= 0 || h <= 0) return;
+        if (FaceSettings.look == FaceSettings.REAL) {   // 4.4.19: Real look (falls back to Classic until its layers are loaded)
+            if (real == null) real = new RealFace();
+            if (real.draw(c, w, h)) return;
+        }
         long now = FaceBus.now();
         float dt = last == 0 ? 16 : Math.min(100, now - last);
         last = now;
-        int look = Math.max(0, Math.min(2, FaceSettings.look));
+        int look = FaceSettings.look == FaceSettings.REAL ? 0 : Math.max(0, Math.min(2, FaceSettings.look));
         int mood = FaceBus.mood;
         if (mood == FaceBus.INTERRUPTED && now - FaceBus.interruptedAt >= 2500) mood = FaceBus.LISTENING;
         float t = now / 1000f;

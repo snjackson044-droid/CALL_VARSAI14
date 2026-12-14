@@ -2104,6 +2104,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         if (w <= 0 || h <= 0) return null;
         if (FaceSettings.on && FaceSettings.onStream) {   // 4.4.18: the animated face as his picture on the stream
             if (streamFace == null) streamFace = new AvatarFace();
+            RealFace.ensure(this);   // 4.4.19
             Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             streamFace.draw(new android.graphics.Canvas(b), w, h);
             return b;

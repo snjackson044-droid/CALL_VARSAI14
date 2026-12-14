@@ -245,7 +245,7 @@ final class StudioVideo extends VideoSource {
     private void drawOverlays(Canvas c, int w, int h) {
         float u = Math.min(w, h) / 100f;   // one "unit" = 1% of the short side
         // Disclosure badge (top-left), on by default: platforms ask creators to label realistic AI content.
-        if (disclosure) {
+        if (disclosure || FaceSettings.realOnStream()) {   // 4.4.19: always labelled with the Real face
             String d = (disclosureText == null || disclosureText.isEmpty()) ? (solo ? "AI host" : "AI co-host") : disclosureText;
             text.setTypeface(Typeface.DEFAULT_BOLD);
             text.setTextSize(3.6f * u);

@@ -98,6 +98,7 @@ final class EarlyIntent {
     private static void react(String text) {
         if (text.endsWith("?")) FaceBus.brows();
         if (UPBEAT.matcher(text).find()) FaceBus.smile(0.7f);
+        FaceBus.heard(text);   // 4.4.19: laughs, concern and surprise for the Real face
     }
 
     /**

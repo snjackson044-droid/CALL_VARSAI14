@@ -14,7 +14,7 @@ final class AvatarView extends View {
     private final AvatarFace face = new AvatarFace();
     private boolean attached;
 
-    AvatarView(Context c) { super(c); }
+    AvatarView(Context c) { super(c); RealFace.ensure(c); }   // 4.4.19: loads the Real look in the background
 
     /** Rounded corners (for the small bubble on the call screen). */
     void setRounded(float radiusPx) {

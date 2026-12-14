@@ -8,20 +8,24 @@ import android.widget.Switch;
 import android.widget.TextView;
 
 /**
- * 4.4.18 Settings card "Face & reactions": the animated face (on or off, which look, where it shows), the little sounds
+ * 4.4.18 Settings card "Face & reactions" (4.4.19: Real look, the default): the animated face (on or off, which look, where it shows), the little sounds
  * he makes while you talk (Off / Light / Normal), interrupting him on the loudspeaker, and getting his answer ready while
  * you are still talking. Saves as you change it, like Reply speed. None of these change "Wait after you stop talking".
  */
 final class FaceSettings {
     private FaceSettings() { }
 
-    static final String[] LOOKS = {"Classic", "Warm", "Robot"};
+    /** Saved by index, so new looks go on the end. 4.4.19: Real (a photoreal, AI-generated face, not a real person). */
+    static final String[] LOOKS = {"Classic", "Warm", "Robot", "Real"};
+    static final int REAL = 3;
+    /** The order the look buttons are shown in. */
+    private static final int[] LOOK_ORDER = {REAL, 0, 1, 2};
     static final String[] REACTION_LEVELS = {"Off", "Light", "Normal"};
     static final int OFF = 0, LIGHT = 1, NORMAL = 2;
 
     /** The animated face is on (Face screen, call bubble, stream option). */
     static volatile boolean on = true;
-    static volatile int look = 0;
+    static volatile int look = REAL;
     /** Show the face as a small bubble on the call screen during a conversation (wake word or Call). */
     static volatile boolean inCalls = true;
     /** Live Studio uses the animated face as his picture instead of the 3D character / your video. */
@@ -35,7 +39,11 @@ final class FaceSettings {
 
     static void load(SharedPreferences p) {
         on = p.getBoolean("face2_on", true);
-        look = Math.max(0, Math.min(LOOKS.length - 1, p.getInt("face2_look", 0)));
+        // 4.4.19: Real becomes the look once, on the first start of this version; a look picked after that is kept.
+        if (!p.getBoolean("face2_real_default", false)) {
+            p.edit().putInt("face2_look", REAL).putBoolean("face2_real_default", true).apply();
+        }
+        look = Math.max(0, Math.min(LOOKS.length - 1, p.getInt("face2_look", REAL)));
         inCalls = p.getBoolean("face2_in_calls", true);
         onStream = p.getBoolean("face2_on_stream", false);
         // The old on/off switch for "little reactions" (before 4.4.18) carries over: off stays off.
@@ -45,20 +53,29 @@ final class FaceSettings {
         early = p.getBoolean("face2_early", true);
     }
 
+    /** The photoreal face is his picture on the stream: the AI label must show. */
+    static boolean realOnStream() { return on && onStream && look == REAL; }
+
     static void section(Activity a, LinearLayout form, SharedPreferences p, Runnable onChange) {
         load(p);
         Ui.header(form, "Face & reactions");
         Ui.note(form, "An animated face that listens while you talk: it blinks, nods at your pauses, raises its eyebrows at a "
-                + "question, looks away while he thinks and moves its mouth with his voice. It's a drawn character, not a real "
-                + "person. It's a rough imitation of how people react, not human timing.");
+                + "question, looks away while he thinks and moves its mouth with his voice. Real (the default) is a lifelike face: "
+                + "it moves its head, smiles, laughs, looks concerned or surprised from the words, and shapes its mouth to what he "
+                + "says. It's an AI-generated face, not a real person. Classic, Warm and Robot are drawn characters. It's a rough "
+                + "imitation of how people react, not human timing.");
 
         Switch faceSw = toggle(form, "Show the animated face", on);
         TextView lookNow = Ui.note(form, "");
         Button[] lookBtns = new Button[LOOKS.length];
-        for (int i = 0; i < LOOKS.length; i++) lookBtns[i] = Ui.pill(a, LOOKS[i], i == 2 ? 0xFF5856D6 : i == 1 ? 0xFFFF9500 : 0xFF2D7FF9);
+        for (int j = 0; j < LOOK_ORDER.length; j++) {
+            int i = LOOK_ORDER[j];
+            lookBtns[j] = Ui.pill(a, LOOKS[i], i == REAL ? 0xFF34C759 : i == 2 ? 0xFF5856D6 : i == 1 ? 0xFFFF9500 : 0xFF2D7FF9);
+        }
         form.addView(Ui.buttonRow(a, lookBtns));
         Switch callSw = toggle(form, "Small face on the call screen during a conversation", inCalls);
         Switch streamSw = toggle(form, "Use the animated face as his picture in Live Studio", onStream);
+        Ui.note(form, "With the Real look on a stream, the \u201CAI co-host\u201D label always shows, so viewers know it's an AI face.");
         form.addView(Ui.buttonRow(a, Ui.pill(a, "Open the Face screen", 0xFF34C759, v -> FaceScreen.openCurrent())));
 
         TextView reactNow = Ui.note(form, "");
@@ -93,9 +110,9 @@ final class FaceSettings {
             show.run();
             if (onChange != null) onChange.run();
         };
-        for (int i = 0; i < LOOKS.length; i++) {
-            int k = i;
-            lookBtns[i].setOnClickListener(v -> { p.edit().putInt("face2_look", k).apply(); save.run(); });
+        for (int j = 0; j < LOOK_ORDER.length; j++) {
+            int k = LOOK_ORDER[j];
+            lookBtns[j].setOnClickListener(v -> { p.edit().putInt("face2_look", k).apply(); save.run(); });
         }
         for (int i = 0; i < REACTION_LEVELS.length; i++) {
             int k = i;
