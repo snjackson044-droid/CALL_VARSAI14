@@ -161,6 +161,14 @@ final class LiveConversation {
     /** Set by Live Studio while it is live; null otherwise (then he speaks the usual way). */
     static volatile VoiceTap voiceTap;
     static volatile MicTap micTap;
+    /**
+     * 4.4.13: true while Live Studio's room ear (LiveRoomEar) is listening. It hears everyone through the stream's own
+     * microphone capture and decides when he answers, so a call running at the same time keeps its microphone (and feeds
+     * the stream through micTap) but stops taking turns itself: one ear, one voice, no double answers.
+     */
+    static volatile boolean roomEar;
+    /** 4.4.13: told each line he says into the stream, after it has played (the room ear's transcript). */
+    static volatile java.util.function.Consumer<String> onStreamLine;
     private final ExecutorService tapRender = Executors.newSingleThreadExecutor();
     private final ExecutorService tapPlay = Executors.newSingleThreadExecutor();
     private final AtomicInteger tapEpoch = new AtomicInteger();
@@ -209,6 +217,8 @@ final class LiveConversation {
                 main.post(() -> ui.liveCaption(captionAt(Math.max(0, partOffset))));
                 try { t.play((short[]) r[0], (Integer) r[1]); } catch (Exception ignored) { }
                 tapPlaying = false;
+                java.util.function.Consumer<String> heardHim = onStreamLine;
+                if (heardHim != null && epoch == tapEpoch.get()) try { heardHim.accept(text); } catch (Exception ignored) { }
             }
             main.post(() -> {
                 if (epoch != tapEpoch.get()) return;
@@ -504,6 +514,22 @@ final class LiveConversation {
             if (urgent) { generation.incrementAndGet(); stopSpeaking(); }
             ui.caption(name, text);
             say(text);
+        });
+    }
+
+    /**
+     * 4.4.13: someone in the room (live on stream) spoke to him, or asked something he should answer. Answered like a spoken
+     * turn (full brain and tools, spoken length cap, into the stream), with the room's recent conversation as context that
+     * goes to the AI only. who is the room ear's speaker label ("Speaker 2").
+     */
+    void roomTurn(String who, String text, String context) {
+        if (text == null || text.trim().isEmpty()) return;
+        main.post(() -> {
+            softReply = false;
+            int gen = generation.incrementAndGet();
+            typedNow = false;
+            spokenCap = SPOKEN_CAP_CHARS;
+            worker.execute(() -> { ai.typedTurn = false; answer(text.trim(), gen, context == null ? "" : context, who == null || who.isEmpty() ? "You" : who); });
         });
     }
 
@@ -999,6 +1025,9 @@ final class LiveConversation {
                 }
                 MicTap mt = micTap;   // 4.4: Live Studio mixes the call microphone into the stream
                 if (mt != null) try { mt.pcm(frame, n, rate); } catch (Exception ignored) { }
+                // 4.4.13: live with the room ear on, the room ear hears this audio through the stream and answers; the call
+                // only keeps the microphone (with the voice-call echo canceler) so the two never answer the same words.
+                if (roomEar) continue;
                 boolean audible = speaking();   // 4.4.4: asked once per frame (it is a call into the voice engine)
                 // A reply that never makes a sound (voice engine died, network stalled) must not keep the mic muted.
                 if (!replying || audible) audibleAt = now;
@@ -1270,10 +1299,12 @@ final class LiveConversation {
      * Thinks about what was heard and says the answer, unless they kept talking. 4.4.4: sttNote (e.g. " [speech recognition
      * unsure]") goes to the AI only, not to the captions, the phone's own commands or the math engine.
      */
-    private void answer(String heard, int gen, String sttNote) {
+    private void answer(String heard, int gen, String sttNote) { answer(heard, gen, sttNote, "You"); }
+
+    private void answer(String heard, int gen, String sttNote, String who) {
         String askText = sttNote == null || sttNote.isEmpty() ? heard : heard + sttNote;
         String said = heard;
-        main.post(() -> ui.caption("You", said));
+        main.post(() -> ui.caption(who, said));
         // 4.4.1: "Hey Call_Vars, can you hear me?" gets an instant answer on the phone, no network needed.
         if (WakeWord.asksCanYouHear(heard)) {
             MicDoctor.log("Answered 'can you hear me' locally");
@@ -1578,6 +1609,8 @@ final class LiveConversation {
 
     private void listenOnce() {
         if (!running || replying) return;
+        // 4.4.13: live, the room ear listens (through the stream's mic); the phone recognizer would fight it for the mic.
+        if (roomEar) { main.postDelayed(this::listenOnce, 1000); return; }
         if (speaking()) { listenAfterEcho(); return; }   // 4.4.8: never listen while he speaks (a "mm-hm", a filler)
         if (!SpeechRecognizer.isRecognitionAvailable(ctx)) { ui.status("Speech recognition isn't available"); return; }
         if (recognizer == null) {

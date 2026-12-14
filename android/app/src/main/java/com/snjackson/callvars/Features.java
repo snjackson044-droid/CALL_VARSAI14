@@ -61,6 +61,8 @@ final class Features {
         boolean callRunning();
         /** 4.4: end the call (the conversation tracker needs the microphone). */
         void stopCall();
+        /** 4.4.13: live, someone in the room spoke to him; he answers with his full brain (context goes to the AI only). */
+        void roomTurn(String who, String text, String context);
     }
 
     private final Activity a;

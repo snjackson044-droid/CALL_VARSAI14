@@ -1,5 +1,11 @@
 {
   "versions": [
+    {"version": "4.4.13", "date": "2026-12-13", "changes": [
+      "CallVars keeps listening and talking while you're live",
+      "On stream he hears everyone near the phone (and a speakerphone caller), keeps a running transcript of who said what, and answers out loud into the stream when someone says his name or asks him something",
+      "He chimes in now and then when he has something useful, waits for a pause, and never talks over people or answers every sentence",
+      "One microphone feeds both the stream and his ears, so nothing fights over the mic; the stream's conversation is saved to History when you end it"
+    ]},
     {"version": "4.4.12", "date": "2026-12-13", "changes": [
       "Keys fill in on their own, and Facebook goes live with CallVars on screen",
       "Stream keys are found by themselves on every platform (YouTube, Facebook, Twitch, Kick, X, TikTok, Instagram): hidden keys are revealed, Copy buttons hand the key straight to CallVars, and the destination turns on",

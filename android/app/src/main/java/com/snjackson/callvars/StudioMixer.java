@@ -48,6 +48,12 @@ final class StudioMixer extends AudioSource implements LiveConversation.VoiceTap
     private volatile AudioTrack track;
     private volatile boolean stopLine;
 
+    /** 4.4.13: gets every microphone block the stream gets (raw, before Mute me / ducking), so the room ear needs no second recorder. */
+    interface RoomEar { void pcm(short[] mono, int n, int rate); }
+    volatile RoomEar ear;
+    private boolean wasCall;
+    private long callSince;
+
     @Override
     protected boolean create(int sampleRate, boolean isStereo, boolean echoCanceler, boolean noiseSuppressor) {
         rate = sampleRate;
@@ -85,7 +91,15 @@ final class StudioMixer extends AudioSource implements LiveConversation.VoiceTap
         long frameNs = 1_000_000_000L * FRAME / rate;
         long next = System.nanoTime();
         while (running) {
-            boolean useCall = MicDoctor.callActive || System.currentTimeMillis() - callMicAt < 400;   // 4.4.1: let go the moment a call starts
+            // 4.4.1: let go the moment a call starts. 4.4.13: but only for as long as the call actually sends its microphone
+            // frames. A call taking turns with the phone's recognizer sends none, and before, the stream (and anything
+            // listening to it) then got silence for the whole call. With the room ear on (it pauses that recognizer), the
+            // mixer takes the mic back after 3 s without frames.
+            long nowMs = System.currentTimeMillis();
+            boolean callNow = MicDoctor.callActive;
+            if (callNow && !wasCall) callSince = nowMs;
+            wasCall = callNow;
+            boolean useCall = nowMs - callMicAt < 400 || (callNow && (!LiveConversation.roomEar || nowMs - callSince < 3000));
             int got;
             if (useCall) {
                 closeRec();
@@ -105,6 +119,8 @@ final class StudioMixer extends AudioSource implements LiveConversation.VoiceTap
                 }
                 next = System.nanoTime() + frameNs;
             }
+            RoomEar e = ear;   // 4.4.13: the same capture feeds the room ear (speech-to-text) and the encoder
+            if (e != null && got > 0) try { e.pcm(mic, got, rate); } catch (Exception ignored) { }
             int herN = takeHer(voice, got);
             boolean herTalking = herN > 0;
             himLevel = StudioAudio.level(mic, got);
@@ -218,6 +234,9 @@ final class StudioMixer extends AudioSource implements LiveConversation.VoiceTap
     }
 
     boolean herQueued() { synchronized (herLock) { return herCount > 0; } }
+
+    /** 4.4.13: his voice is going out right now (into the stream, or on the phone speaker). */
+    boolean herAudible() { return herQueued() || track != null; }
 
     /** Plays one line: into the stream mix and (monitor on) the phone speaker. Blocks until it has played. */
     @Override

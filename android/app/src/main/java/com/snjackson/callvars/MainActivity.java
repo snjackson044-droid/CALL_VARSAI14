@@ -2034,6 +2034,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
     @Override public AiClient ai() { return ai; }
     @Override public boolean herSpeaking() { return live != null && live.isSpeaking(); }
     @Override public boolean callRunning() { return live != null && live.isRunning(); }
+    @Override public void roomTurn(String who, String text, String context) { if (live != null) live.roomTurn(who, text, context); }
     @Override public void stopCall() { runOnUiThread(() -> { if (live != null && live.isRunning()) live.stop(); }); }
     @Override public Tools tools() { return tools; }
 

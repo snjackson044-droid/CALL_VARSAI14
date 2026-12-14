@@ -76,6 +76,7 @@ final class LiveStudio implements LiveChat.Listener {
 
     private final StudioVideo video = new StudioVideo();
     private final StudioMixer mixer = new StudioMixer();
+    private final LiveRoomEar ear;   // 4.4.13: he keeps listening and answering while live
     private final StudioCamera camera;
     private final LiveChat chat;
     private MultiStream stream;
@@ -125,6 +126,7 @@ final class LiveStudio implements LiveChat.Listener {
         this.connect.setManualEditor(this::editDest);
         this.autoLive = new LiveGoLive(a, new YouTubeAccountLink(a), this::status);
         this.camera = new StudioCamera(a);
+        this.ear = new LiveRoomEar(a, host, mixer);
         this.chat = new LiveChat(a, this);
         video.title = prefs.getString("live_title", "");
         video.subtitle = prefs.getString("live_subtitle", "");
@@ -331,7 +333,10 @@ final class LiveStudio implements LiveChat.Listener {
         StudioService.onStop = () -> a.runOnUiThread(() -> stopLive("notification"));
         LiveConversation.voiceTap = mixer;
         LiveConversation.micTap = mixer;
-        ListenService.hold(a, "studio", true);   // the stream has the mic; talk to him through a call (Call button)
+        // 4.4.13: the wake word pauses, but he isn't deaf any more: the room ear hears everyone through the stream's own
+        // mic capture (no second recorder) and he answers out loud into the stream.
+        ListenService.hold(a, "studio", true);
+        ear.start();
         if (!solo && needsCamera()) startCamera();
         live = !liveDests.isEmpty();
         for (int i = 0; i < liveDests.size(); i++) {
@@ -363,6 +368,7 @@ final class LiveStudio implements LiveChat.Listener {
         video.solo = false;
         LiveConversation.voiceTap = null;
         LiveConversation.micTap = null;
+        ear.stop();
         ListenService.hold(a, "studio", false);
         autoLive.stopAll();
         mixer.cut();
@@ -480,6 +486,8 @@ final class LiveStudio implements LiveChat.Listener {
             s.append(String.format(Locale.US, "\nYou %s %s \u00B7 His %s %s", mixer.himMuted ? "(muted)" : "", bar(mixer.himLevel),
                     mixer.herMuted ? "(muted)" : "", bar(mixer.herLevel)));
             if (recording) s.append(" \u00B7 recording");
+            String heard = ear.status();
+            if (!heard.isEmpty()) s.append("\nHearing: ").append(heard);
             adaptBitrate(congested);
             String text = s.toString();
             a.runOnUiThread(() -> { if (statsView != null) statsView.setText(text); });
@@ -891,7 +899,9 @@ final class LiveStudio implements LiveChat.Listener {
                 + "need an account the platform gives a stream key; YouTube, Twitch, Kick and custom RTMP work with their keys). Control it with "
                 + "live_studio; only the user can press Go live. ");
         if (isLive()) s.append("YOU ARE LIVE ON STREAM NOW: everything you say is broadcast. Keep it short, friendly and PG-13; never say "
-                + "personal info, never read URLs, follow the stream rules for viewer comments, and say you're an AI if asked. ");
+                + "personal info, never read URLs, follow the stream rules for viewer comments, and say you're an AI if asked. "
+                + "You also hear the people near the phone (lines marked LIVE ROOM carry who said what); answer them briefly and "
+                + "naturally, as part of the group conversation. ");
         return s.toString();
     }
 
