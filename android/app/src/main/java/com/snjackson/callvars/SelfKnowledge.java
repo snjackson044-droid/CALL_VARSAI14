@@ -180,15 +180,25 @@ final class SelfKnowledge {
                 + "commit or push files (yes first)"
                 : "no token yet; you still have the github tool. Tell the user to add one in Settings > GitHub token and you can "
                 + "work on their repos right away"));
-        boolean mail = !prefs.getString("mail_user", "").trim().isEmpty() && !Secrets.get(c, Secrets.MAIL_PASS).trim().isEmpty();
-        s.add("Email: " + (mail ? "set up (read inbox, send with a yes)" : "not set up yet (Settings: email address and app password)"));
+        // 4.4.23: from the accounts list (Gmail with Google sign-in counts; no password needed), never the old single fields alone.
+        String mailSummary;
+        boolean mail = false;
+        try {
+            java.util.List<EmailSetup.Entry> es = EmailAccounts.entries(c, EmailAccounts.forChat(c));
+            mail = EmailSetup.anyConnected(es, EmailOAuth.outlookReady());
+            mailSummary = EmailSetup.summary(es, EmailOAuth.outlookReady());
+        } catch (Exception e) { mailSummary = "couldn't read the accounts list"; }
+        s.add("Email: " + (mail ? "set up: read, check and search the inbox (list_emails) and send or reply (send_email, with a yes), "
+                + "from any connected account (account parameter, default the first that works)"
+                : "not set up yet. Tell him: " + EmailSetup.NOT_SET_UP.substring("Email isn't set up. ".length()))
+                + ". Accounts: " + mailSummary);
         // 4.4.22: every inbox he added (Settings > Email); details with the email_inboxes tool.
         int inboxes = 0, watched = 0, auto = 0;
         try {
             for (EmailAccounts.Acct x : EmailAccounts.all(c)) { inboxes++; if (x.enabled) watched++; if (x.enabled && x.autoReply) auto++; }
         } catch (Exception ignored) { }
         s.add("Email inboxes (4.4.22): " + inboxes + " added, " + watched + " watched, " + auto + " on Auto-reply (the rest Just tell me). "
-                + "You watch Gmail, Outlook, Yahoo, AOL and any IMAP inbox, tell him about new email from real people and, with "
+                + "You watch Gmail, Yahoo, AOL, iCloud, Zoho and any IMAP inbox (Hotmail/Outlook.com isn't supported yet), tell him about new email from real people and, with "
                 + "Auto-reply on, answer in the thread. Use the email_inboxes tool for status, or action open to add or change one");
         s.add("Answer my chats (4.4.14): " + (ChatReply.disclosed(c) && ChatReply.accessGranted(c) && ChatReply.masterOn(c)
                 ? (ChatReply.paused(c) ? "paused" : "on") : "off") + " (you answer his WhatsApp, Telegram, Slack, TextNow, MeetMe and "
@@ -205,6 +215,7 @@ final class SelfKnowledge {
     private static int stateHash(Context c, SharedPreferences prefs) {
         return (Secrets.get(c, Secrets.GITHUB_TOKEN).trim().isEmpty() ? 1 : 0)
                 + (prefs.getString("mail_user", "").isEmpty() ? 2 : 0)
+                + prefs.getString(EmailAccounts.PREF_LIST, "").hashCode() * 31
                 + (EmailAutoReply.on(c) ? 4 : 0)
                 + (prefs.getBoolean("auto_github", false) ? 8 : 0)
                 + (prefs.getBoolean("auto_email", false) ? 16 : 0)

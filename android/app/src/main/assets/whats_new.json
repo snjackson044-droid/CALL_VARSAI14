@@ -1,5 +1,8 @@
 {
   "versions": [
+    {"version": "4.4.23", "date": "2026-12-16", "changes": [
+      "Chat email works with the accounts in Settings > Email accounts, including Gmail signed in with Google (no password)."
+    ]},
     {"version": "4.4.22", "date": "2026-12-14", "changes": [
       "CallVars can watch all your email inboxes (Gmail, Outlook, Yahoo, AOL and more) and reply for you."
     ]},

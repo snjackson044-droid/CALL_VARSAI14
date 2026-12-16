@@ -52,6 +52,8 @@ final class EmailAccounts {
         int imapPort, smtpPort;
         boolean smtpSsl, enabled = true, autoReply;
         long addedAt;
+        /** 4.4.23: only for the old single Settings email (not saved in the list): its app password, kept in memory. */
+        transient String legacySecret;
 
         String label() { return EmailProviders.label(provider) + " \u00B7 " + email; }
 
@@ -223,6 +225,86 @@ final class EmailAccounts {
         }
     }
 
+    // ---------- 4.4.23: accounts for the chat's email tools ----------
+
+    static final String LEGACY_ID = "legacy";
+
+    /**
+     * Every account in the list, plus the old single Settings email (Email address + app password + provider domain) when
+     * it is filled in and not already in the list. That one is never saved to the list (migration stays as in 4.4.22).
+     */
+    static List<Acct> forChat(Context c) {
+        List<Acct> out = all(c);
+        try {
+            SharedPreferences p = prefs(c);
+            String mu = p.getString("mail_user", "");
+            mu = mu == null ? "" : mu.trim().toLowerCase(Locale.ROOT);
+            String mp = Secrets.get(c, Secrets.MAIL_PASS);
+            mp = mp == null ? "" : mp.replace(" ", "").trim();
+            if (mu.contains("@") && !mp.isEmpty()) {
+                for (Acct a : out) if (a.email.equalsIgnoreCase(mu)) return out;
+                String host = p.getString("mail_host", "");
+                host = host == null ? "" : host.trim().toLowerCase(Locale.ROOT);
+                Acct a = create(mu, null, AUTH_PASSWORD);
+                if (!host.isEmpty() && !host.equals(EmailProviders.domainOf(mu))) {
+                    // 4.4.5-4.4.21 used imap.<domain> / smtp.<domain> from the "Email provider domain" field.
+                    String prov = EmailProviders.providerFor("x@" + host);
+                    EmailProviders.Servers s = EmailProviders.servers(prov, "x@" + host);
+                    a.provider = prov;
+                    a.imapHost = s.imapHost; a.imapPort = s.imapPort; a.smtpHost = s.smtpHost; a.smtpPort = s.smtpPort; a.smtpSsl = s.smtpSsl;
+                }
+                a.id = LEGACY_ID;
+                a.enabled = false;
+                a.legacySecret = mp;
+                out.add(a);
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    /** What EmailSetup needs to know about this account (whether a password or token is saved, never the value). */
+    static EmailSetup.Entry entry(Context c, Acct a) {
+        boolean pass = (a.legacySecret != null && !a.legacySecret.isEmpty()) || !password(c, a.id).isEmpty();
+        boolean token = AUTH_MICROSOFT.equals(a.auth) && !refreshToken(c, a.id).isEmpty();
+        return new EmailSetup.Entry(a.email, a.provider, a.auth, pass, token);
+    }
+
+    static List<EmailSetup.Entry> entries(Context c, List<Acct> list) {
+        List<EmailSetup.Entry> out = new ArrayList<>();
+        for (Acct a : list) out.add(entry(c, a));
+        return out;
+    }
+
+    /** True when a failure means this account's sign-in doesn't work (so the next account may be tried). */
+    static boolean authProblem(Exception e) {
+        if (e instanceof NeedsSignIn || e instanceof javax.mail.AuthenticationFailedException) return true;
+        String m = e.getMessage() == null ? "" : e.getMessage().toLowerCase(Locale.ROOT);
+        return m.contains("authenticate failed") || m.contains("invalid credentials") || m.contains("535") || m.contains("authentication failed");
+    }
+
+    /** Sends one email from this account over its SMTP (same transport as auto-reply). inReplyTo threads it when given. */
+    static void sendMail(Acct a, String secret, String to, String subject, String body, String inReplyTo) throws Exception {
+        Object[] st = openTransport(a, secret);
+        Session s = (Session) st[0];
+        Transport t = (Transport) st[1];
+        try {
+            javax.mail.internet.MimeMessage m = new javax.mail.internet.MimeMessage(s);
+            m.setFrom(new javax.mail.internet.InternetAddress(a.email));
+            m.setRecipients(javax.mail.Message.RecipientType.TO, javax.mail.internet.InternetAddress.parse(to));
+            m.setSubject(subject, "UTF-8");
+            m.setText(body, "UTF-8");
+            if (inReplyTo != null && !inReplyTo.trim().isEmpty()) {
+                m.setHeader("In-Reply-To", inReplyTo.trim());
+                m.setHeader("References", inReplyTo.trim());
+            }
+            m.setSentDate(new java.util.Date());
+            m.saveChanges();
+            t.sendMessage(m, m.getAllRecipients());
+        } finally {
+            try { t.close(); } catch (Exception ignored) { }
+        }
+    }
+
     // ---------- Sign-in tokens ----------
 
     /** Thrown when Google or Microsoft needs him to tap Sign in again (consent expired or was removed). */
@@ -232,6 +314,7 @@ final class EmailAccounts {
 
     /** The secret for IMAP/SMTP: the app password, or a fresh OAuth access token. Call off the main thread. */
     static String secretFor(Context c, Acct a) throws Exception {
+        if (a.legacySecret != null && !a.legacySecret.isEmpty()) return a.legacySecret;
         if (AUTH_GOOGLE.equals(a.auth)) return googleToken(c, a.email);
         if (AUTH_MICROSOFT.equals(a.auth)) return EmailOAuth.microsoftAccessToken(c, a);
         String p = password(c, a.id);
@@ -335,6 +418,7 @@ final class EmailAccounts {
         String name = EmailProviders.label(a.provider);
         if (ex instanceof javax.mail.AuthenticationFailedException || m.contains("authenticate failed") || m.contains("invalid credentials")
                 || m.contains("535") || m.contains("authentication failed")) {
+            if (AUTH_GOOGLE.equals(a.auth)) return "Gmail refused the Google sign-in for " + a.email + ". Tap Sign in with Google again in Settings > Email accounts.";
             if (oauth(a)) return name + " refused the sign-in for " + a.email + ". Tap Sign in again.";
             if (m.contains("imap") && (m.contains("disabled") || m.contains("not enabled")))
                 return "IMAP is turned off for " + a.email + ". Turn it on in " + name + "'s mail settings, then Test again.";

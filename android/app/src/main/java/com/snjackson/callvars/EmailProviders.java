@@ -77,8 +77,9 @@ final class EmailProviders {
         switch (provider == null ? OTHER : provider) {
             case YAHOO: return "Yahoo needs an app password, not your normal password. Tap Get app password, make one for CallVars, and paste it here.";
             case AOL: return "AOL needs an app password, not your normal password. Tap Get app password, make one for CallVars, and paste it here.";
-            case GMAIL: return "Gmail refused the password. Use Sign in with Google, or a 16-letter app password (2-Step Verification must be on), not your normal password.";
-            case OUTLOOK: return "Outlook.com no longer accepts passwords from mail apps (Microsoft turned that off in Sept 2024); it needs Sign in with Microsoft.";
+            case GMAIL: return "Gmail refused the password for " + email + ". Tap Sign in with Google in Settings > Email accounts (no password needed), "
+                    + "or use a 16-letter app password (2-Step Verification must be on), not your normal password.";
+            case OUTLOOK: return "Hotmail / Outlook.com isn't supported yet: it no longer accepts passwords from mail apps (Microsoft turned that off in Sept 2024) and needs Sign in with Microsoft, which this version doesn't have.";
             case ICLOUD: return "iCloud needs an app-specific password, not your Apple ID password. Make one at account.apple.com > Sign-In and Security.";
             case ZOHO: return "Zoho refused the password. If 2-factor is on, make an app password in Zoho > Security > App passwords.";
             default: return "The mail server refused the email or password for " + email + ". If the provider has app passwords, use one.";

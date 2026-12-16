@@ -135,11 +135,18 @@ final class Tools {
                         "end", str("Local end time, ISO"), "location", str("Place, optional"),
                         "confirmed", bool("True only after the user said yes")),
                 "title", "start", "end", "confirmed"));
-        t.put(fn("list_emails", "Recent emails in the user's inbox.",
-                props("count", num("How many, up to 15"), "unread_only", bool("Only unread"), "search", str("Optional sender or subject text")),
+        // 4.4.23: both use the accounts in Settings > Email accounts (Gmail with Google sign-in, app passwords, ...).
+        t.put(fn("list_emails", "Read, check or search the user's email inbox (any account he added in Settings > Email accounts, "
+                        + "including Gmail signed in with Google). Without account it uses the first account that works.",
+                props("count", num("How many, up to 15"), "unread_only", bool("Only unread"), "search", str("Optional sender or subject text"),
+                        "account", str("Optional: which of his email addresses to read")),
                 (String[]) null));
-        t.put(fn("send_email", "Send an email from the user's account. Read the recipient, subject and body back and get a yes first, then call with confirmed=true.",
+        t.put(fn("send_email", "Send or reply to an email from the user's account. Read the sending account, recipient, subject and "
+                        + "body back and get a yes first, then call with confirmed=true. To reply in a thread pass reply_to_id (the id "
+                        + "list_emails showed) and the same account.",
                 props("to", str("Recipient address"), "subject", str("Subject"), "body", str("Body text"),
+                        "account", str("Optional: which of his email addresses to send from"),
+                        "reply_to_id", str("Optional: Message-ID of the email being answered"),
                         "confirmed", bool("True only after the user said yes")),
                 "to", "subject", "body", "confirmed"));
         // 4.4.22: the inboxes he watches (Settings > Email).
@@ -240,7 +247,7 @@ final class Tools {
                 case "get_weather": return weather(a.optString("city", ""));
                 case "list_calendar_events": return listEvents(a.optInt("days_ahead", 7), a.optInt("days_back", 0));
                 case "create_calendar_event": return createEvent(a);
-                case "list_emails": return listEmails(a.optInt("count", 5), a.optBoolean("unread_only", false), a.optString("search", ""));
+                case "list_emails": return listEmails(a.optInt("count", 5), a.optBoolean("unread_only", false), a.optString("search", ""), a.optString("account", ""));
                 case "send_email": return sendEmail(a);
                 case "github": return github(a);
                 case "whats_new": return SelfKnowledge.whatsNewText(ctx, a.optString("version", ""), 3);
@@ -488,27 +495,17 @@ final class Tools {
         return u == null ? "The calendar refused the event." : "Added to the calendar.";
     }
 
-    // ---------- Email (IMAP/SMTP, e.g. Gmail with an app password) ----------
+    // ---------- Email (4.4.23: the accounts in Settings > Email accounts; IMAP/SMTP from EmailAccounts) ----------
 
-    private Session mailSession(boolean smtp) {
-        String host = prefs.getString("mail_host", "gmail.com");
-        Properties p = new Properties();
-        if (smtp) {
-            p.put("mail.smtp.host", "smtp." + host);
-            p.put("mail.smtp.port", "587");
-            p.put("mail.smtp.auth", "true");
-            p.put("mail.smtp.starttls.enable", "true");
-        } else {
-            p.put("mail.imaps.host", "imap." + host);
-            p.put("mail.imaps.port", "993");
-        }
-        p.put("mail.imaps.timeout", "20000");
-        p.put("mail.smtp.timeout", "20000");
-        return Session.getInstance(p);
+    /** 4.4.23: the accounts the chat may use, in the order to try them (the wanted address only, when given). */
+    private java.util.List<EmailAccounts.Acct> chatAccounts(String wanted, StringBuilder whyNot) {
+        java.util.List<EmailAccounts.Acct> all = EmailAccounts.forChat(ctx);
+        java.util.List<EmailSetup.Entry> entries = EmailAccounts.entries(ctx, all);
+        java.util.List<EmailAccounts.Acct> out = new java.util.ArrayList<>();
+        for (int i : EmailSetup.candidates(entries, wanted, EmailOAuth.outlookReady())) out.add(all.get(i));
+        if (out.isEmpty()) whyNot.append(EmailSetup.unavailable(entries, wanted, EmailOAuth.outlookReady()));
+        return out;
     }
-
-    private String mailUser() { return prefs.getString("mail_user", "").trim(); }
-    private String mailPass() { return Secrets.get(ctx, Secrets.MAIL_PASS).replace(" ", ""); }
 
     /** 4.4.22: status of the watched inboxes, or opens Settings > Email. Never shows a password or token. */
     private String emailInboxes(String action) {
@@ -516,7 +513,7 @@ final class Tools {
             try {
                 ctx.startActivity(new android.content.Intent(ctx, MainActivity.class).putExtra(EmailScreen.EXTRA_OPEN, true)
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP));
-                return "Opened the Email screen. He can tap + Add account there (Gmail signs in with one tap; Yahoo and AOL need an app password).";
+                return "Opened the Email screen. He can tap + Add account there (Gmail: Sign in with Google, no password; Yahoo, AOL and others need an app password; Hotmail isn't supported yet).";
             } catch (Exception e) {
                 return "Couldn't open it; tell him: Settings > Email > Email accounts.";
             }
@@ -525,7 +522,8 @@ final class Tools {
         java.util.List<EmailAccounts.Acct> list = EmailAccounts.all(ctx);
         if (list.isEmpty()) return "No inboxes yet. Offer to open the Email screen (action open) so he can add one.";
         for (EmailAccounts.Acct x : list)
-            sb.append("- ").append(x.label()).append(": ").append(x.enabled ? (x.autoReply ? "watched, Auto-reply" : "watched, Just tell me") : "off")
+            sb.append("- ").append(x.label()).append(" [").append(EmailSetup.state(EmailAccounts.entry(ctx, x), EmailOAuth.outlookReady()))
+                    .append("]: ").append(x.enabled ? (x.autoReply ? "watched, Auto-reply" : "watched, Just tell me") : "off")
                     .append(x.status.isEmpty() ? "" : " (" + Ui.clip(x.status, 160) + ")").append('\n');
         org.json.JSONArray h = EmailMonitor.history(ctx);
         if (h.length() > 0) sb.append("Latest:\n");
@@ -538,12 +536,26 @@ final class Tools {
         return sb.toString();
     }
 
-    private String listEmails(int count, boolean unread, String search) throws Exception {
-        if (mailUser().isEmpty() || mailPass().isEmpty())
-            return "Email isn't set up. Tell the user to add their email address and an app password in Settings.";
+    private String listEmails(int count, boolean unread, String search, String account) throws Exception {
+        StringBuilder why = new StringBuilder();
+        java.util.List<EmailAccounts.Acct> accts = chatAccounts(account, why);
+        if (accts.isEmpty()) return why.toString();
+        StringBuilder fails = new StringBuilder();
+        for (EmailAccounts.Acct acct : accts) {
+            try {
+                return readInbox(acct, count, unread, search);
+            } catch (Exception e) {
+                String d = EmailAccounts.describe(ctx, acct, e);
+                if (!EmailAccounts.authProblem(e)) return "Couldn't read " + acct.email + ": " + d;
+                fails.append(fails.length() == 0 ? "" : " ").append(d);        // sign-in doesn't work: try the next account
+            }
+        }
+        return "Couldn't sign in to email. " + fails + " Tell the user exactly that.";
+    }
+
+    private String readInbox(EmailAccounts.Acct acct, int count, boolean unread, String search) throws Exception {
         count = Math.max(1, Math.min(15, count));
-        Store store = mailSession(false).getStore("imaps");
-        store.connect("imap." + prefs.getString("mail_host", "gmail.com"), mailUser(), mailPass());
+        Store store = EmailAccounts.openStore(acct, EmailAccounts.secretFor(ctx, acct));
         try {
             Folder inbox = store.getFolder("INBOX");
             inbox.open(Folder.READ_ONLY);
@@ -559,7 +571,7 @@ final class Tools {
                 int total = inbox.getMessageCount();
                 msgs = total == 0 ? new Message[0] : inbox.getMessages(Math.max(1, total - count + 1), total);
             }
-            StringBuilder sb = new StringBuilder();
+            StringBuilder sb = new StringBuilder("Inbox of " + acct.label() + ":\n");
             SimpleDateFormat f = new SimpleDateFormat("EEE MMM d, h:mm a", Locale.US);
             int shown = 0;
             for (int i = msgs.length - 1; i >= 0 && shown < count; i--, shown++) {
@@ -567,7 +579,10 @@ final class Tools {
                 Address[] from = m.getFrom();
                 sb.append("- From: ").append(from != null && from.length > 0 ? from[0].toString() : "?")
                   .append(" | ").append(m.getSentDate() != null ? f.format(m.getSentDate()) : "")
-                  .append(" | Subject: ").append(m.getSubject()).append('\n');
+                  .append(" | Subject: ").append(m.getSubject());
+                String mid = m instanceof MimeMessage ? ((MimeMessage) m).getMessageID() : null;
+                if (mid != null && !mid.trim().isEmpty()) sb.append(" | id: ").append(mid.trim());
+                sb.append('\n');
                 String text = textOf(m);
                 if (text != null) {
                     text = text.replaceAll("\\s+", " ").trim();
@@ -575,7 +590,7 @@ final class Tools {
                 }
             }
             inbox.close(false);
-            return shown == 0 ? "No matching emails." : sb.toString();
+            return shown == 0 ? "No matching emails in " + acct.email + "." : sb.toString();
         } finally {
             store.close();
         }
@@ -600,16 +615,22 @@ final class Tools {
 
     private String sendEmail(JSONObject a) throws Exception {
         if (!approved(a, "email")) return "Not sent. Read the email back to the user and get a yes first.";
-        if (mailUser().isEmpty() || mailPass().isEmpty())
-            return "Email isn't set up. Tell the user to add their email address and an app password in Settings.";
-        Session s = mailSession(true);
-        MimeMessage m = new MimeMessage(s);
-        m.setFrom(new InternetAddress(mailUser()));
-        m.setRecipients(Message.RecipientType.TO, InternetAddress.parse(a.getString("to")));
-        m.setSubject(a.getString("subject"));
-        m.setText(a.getString("body"));
-        Transport.send(m, mailUser(), mailPass());
-        return "Sent.";
+        StringBuilder why = new StringBuilder();
+        java.util.List<EmailAccounts.Acct> accts = chatAccounts(a.optString("account", ""), why);
+        if (accts.isEmpty()) return "Not sent. " + why;
+        StringBuilder fails = new StringBuilder();
+        for (EmailAccounts.Acct acct : accts) {
+            try {
+                EmailAccounts.sendMail(acct, EmailAccounts.secretFor(ctx, acct), a.getString("to"), a.getString("subject"),
+                        a.getString("body"), a.optString("reply_to_id", ""));
+                return "Sent from " + acct.email + ".";
+            } catch (Exception e) {
+                String d = EmailAccounts.describe(ctx, acct, e);
+                if (!EmailAccounts.authProblem(e)) return "Not sent from " + acct.email + ": " + d;
+                fails.append(fails.length() == 0 ? "" : " ").append(d);        // sign-in refused before sending: try the next
+            }
+        }
+        return "Not sent. " + fails;
     }
 
     // ---------- GitHub (personal access token) ----------

@@ -111,8 +111,8 @@ final class EmailAutoReply {
     static String describe(Context c, Exception ex) {
         String m = ex.getMessage() == null ? "" : ex.getMessage().toLowerCase(Locale.ROOT);
         if (ex instanceof javax.mail.AuthenticationFailedException)
-            return "Gmail rejected the password for " + address(c) + ". Use a 16-letter App Password from myaccount.google.com/apppasswords "
-                    + "(2-Step Verification must be on), not your normal Gmail password.";
+            return "Gmail rejected the password for " + address(c) + ". Tap Sign in with Google in Settings > Email accounts (no password "
+                    + "needed), or use a 16-letter App Password from myaccount.google.com/apppasswords (2-Step Verification must be on).";
         if (ex instanceof java.net.UnknownHostException || m.contains("unknownhost") || m.contains("unable to resolve"))
             return "No internet connection (couldn't reach Gmail).";
         if (ex instanceof java.net.SocketTimeoutException || m.contains("timed out") || m.contains("timeout"))
