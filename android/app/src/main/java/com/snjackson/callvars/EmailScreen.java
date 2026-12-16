@@ -124,7 +124,7 @@ final class EmailScreen {
                 });
             });
             Button again = Ui.pill(a, EmailAccounts.oauth(acct) ? "Sign in again" : "Change password", 0xFF2D7FF9, v -> {
-                if (EmailAccounts.AUTH_GOOGLE.equals(acct.auth)) EmailOAuth.startGmail(a, done(a, refresh));
+                if (EmailAccounts.AUTH_GOOGLE.equals(acct.auth)) EmailOAuth.startGmail(a, acct.email, done(a, refresh));
                 else if (EmailAccounts.AUTH_MICROSOFT.equals(acct.auth)) EmailOAuth.startOutlook(a, done(a, refresh));
                 else passwordDialog(a, acct.provider, acct.email, null, refresh);
             });

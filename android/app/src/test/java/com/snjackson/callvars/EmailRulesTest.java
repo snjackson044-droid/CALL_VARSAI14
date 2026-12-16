@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Map;
 
 public class EmailRulesTest {
-    private static final List<String> OWN = Arrays.asList("snjackson044@gmail.com", "saul@yahoo.com");
+    private static final List<String> OWN = Arrays.asList("snjackson045@gmail.com", "snjackson044@gmail.com", "saul@yahoo.com");
 
     private static Map<String, String> h(String... kv) {
         Map<String, String> m = new HashMap<>();
@@ -28,9 +28,10 @@ public class EmailRulesTest {
     }
 
     @Test public void skipsOwnMail() {
+        assertNotNull(EmailRules.skipReason("SNJackson045@gmail.com", h(), "note", "hi", OWN));
         assertNotNull(EmailRules.skipReason("SNJackson044@gmail.com", h(), "note", "hi", OWN));
         assertNotNull(EmailRules.skipReason("saul@yahoo.com", h(), "note", "hi", OWN));
-        assertNotNull(EmailRules.skipReason("x@gmail.com", h("reply-to", "Saul <snjackson044@gmail.com>"), "note", "hi", OWN));
+        assertNotNull(EmailRules.skipReason("x@gmail.com", h("reply-to", "Saul <snjackson045@gmail.com>"), "note", "hi", OWN));
     }
 
     @Test public void skipsNoReplyAndMachines() {

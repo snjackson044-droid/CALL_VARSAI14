@@ -192,6 +192,7 @@ final class SelfKnowledge {
                 + "from any connected account (account parameter, default the first that works)"
                 : "not set up yet. Tell him: " + EmailSetup.NOT_SET_UP.substring("Email isn't set up. ".length()))
                 + ". Accounts: " + mailSummary);
+        s.add(OwnerAccount.promptLine());   // 4.4.27
         // 4.4.22: every inbox he added (Settings > Email); details with the email_inboxes tool.
         int inboxes = 0, watched = 0, auto = 0;
         try {

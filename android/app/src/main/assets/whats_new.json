@@ -1,5 +1,8 @@
 {
   "versions": [
+    {"version": "4.4.27", "date": "2026-12-16", "changes": [
+      "Uses your 045 Google account by default: Sign in with Google in Settings > Email accounts now starts on snjackson045@gmail.com (you can still pick another account), and CallVars knows 045 is your main Google account. If your saved default email was snjackson044@gmail.com and 044 isn't signed in with Google, it moves to 045 once on update. Accounts you already linked stay as they are"
+    ]},
     {"version": "4.4.26", "date": "2026-12-16", "changes": [
       "Agent Browser: CallVars can now operate websites himself. Say \"go to indeed.com and apply for the warehouse job\" or \"sign in to my account and update my address\" and he opens the site in the Agent Browser, reads it, and clicks, types, picks options, scrolls and uploads files like a person, while you watch. Pause, Take over or Stop any time, or tap the page yourself. A Desktop / Mobile button switches between the desktop and mobile site",
       "He always asks first: before he signs in, submits a form or application, pays or checks out, sends a message, email or post, commits, pushes, merges or opens a pull request on GitHub, or deletes or changes an account, you get an approval card showing what, where and the exact values (passwords as dots). Tap Approve or Deny, or just say approve or deny",

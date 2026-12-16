@@ -58,14 +58,24 @@ final class EmailOAuth {
 
     // ---------- Gmail ----------
 
-    static void startGmail(Activity a, Done cb) {
+    static void startGmail(Activity a, Done cb) { startGmail(a, null, cb); }
+
+    /**
+     * 4.4.27: the picker starts on {@code reSignIn} when signing an existing account in again, otherwise on the main Google
+     * account (OwnerAccount.PRIMARY, snjackson045@gmail.com) unless it is already linked. Always shown, so he can pick another.
+     */
+    static void startGmail(Activity a, String reSignIn, Done cb) {
         pending = cb;
         pendingEmail = null;
         try {
-            Intent pick = AccountPicker.newChooseAccountIntent(new AccountPicker.AccountChooserOptions.Builder()
+            AccountPicker.AccountChooserOptions.Builder b = new AccountPicker.AccountChooserOptions.Builder()
                     .setAllowableAccountsTypes(Collections.singletonList("com.google"))
                     .setAlwaysShowAccountPicker(true)
-                    .setTitleOverrideText("Which Gmail should CallVars watch?").build());
+                    .setTitleOverrideText("Which Gmail should CallVars watch?");
+            String pre = null;
+            try { pre = OwnerAccount.pickerDefault(reSignIn, EmailAccounts.googleLinked(a)); } catch (Exception ignored) { }
+            if (pre != null) b.setSelectedAccount(new android.accounts.Account(pre, "com.google"));
+            Intent pick = AccountPicker.newChooseAccountIntent(b.build());
             a.startActivityForResult(pick, REQ_PICK);
         } catch (Exception e) {
             finish(null, "Google's account picker couldn't open on this phone.", true);

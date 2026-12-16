@@ -8,7 +8,7 @@ import org.junit.Test;
 
 public class EmailProvidersTest {
     @Test public void detectsProvidersFromDomain() {
-        assertEquals(EmailProviders.GMAIL, EmailProviders.providerFor("snjackson044@gmail.com"));
+        assertEquals(EmailProviders.GMAIL, EmailProviders.providerFor("snjackson045@gmail.com"));
         assertEquals(EmailProviders.GMAIL, EmailProviders.providerFor("Someone@GoogleMail.com"));
         assertEquals(EmailProviders.OUTLOOK, EmailProviders.providerFor("snjackson025@hotmail.com"));
         assertEquals(EmailProviders.OUTLOOK, EmailProviders.providerFor("a@outlook.com"));

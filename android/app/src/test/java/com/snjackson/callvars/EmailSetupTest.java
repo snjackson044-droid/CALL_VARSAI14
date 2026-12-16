@@ -15,12 +15,12 @@ public class EmailSetupTest {
     private static EmailSetup.Entry pass(String email, boolean saved) { return new EmailSetup.Entry(email, null, EmailAccounts.AUTH_PASSWORD, saved, false); }
 
     @Test public void googleOnlyAccountCountsAsSetUp() {
-        List<EmailSetup.Entry> list = Collections.singletonList(google("snjackson044@gmail.com"));
+        List<EmailSetup.Entry> list = Collections.singletonList(google("snjackson045@gmail.com"));
         assertEquals(EmailSetup.CONNECTED, EmailSetup.state(list.get(0), false));
         assertTrue(EmailSetup.anyConnected(list, false));
         assertEquals(0, EmailSetup.first(list, "", false));
-        assertEquals(0, EmailSetup.first(list, "SNJackson044@gmail.com", false));
-        assertTrue(EmailSetup.summary(list, false).contains("snjackson044@gmail.com (Gmail, Google sign-in): connected"));
+        assertEquals(0, EmailSetup.first(list, "SNJackson045@gmail.com", false));
+        assertTrue(EmailSetup.summary(list, false).contains("snjackson045@gmail.com (Gmail, Google sign-in): connected"));
         assertFalse(EmailSetup.summary(list, false).contains("password"));
     }
 

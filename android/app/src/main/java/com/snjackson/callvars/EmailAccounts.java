@@ -225,6 +225,40 @@ final class EmailAccounts {
         }
     }
 
+    // ---------- 4.4.27: main Google account is now snjackson045@gmail.com ----------
+
+    /** Addresses linked with Google sign-in (the Gmail one-tap), lower case. */
+    static List<String> googleLinked(Context c) {
+        List<String> out = new ArrayList<>();
+        for (Acct a : all(c)) if (AUTH_GOOGLE.equals(a.auth)) out.add(a.email.trim().toLowerCase(Locale.ROOT));
+        return out;
+    }
+
+    /**
+     * Once, on the first start of 4.4.27: a saved default email setting (Settings email address, auto-reply address) that is
+     * snjackson044@gmail.com moves to snjackson045@gmail.com, unless 044 is linked with Google sign-in or has its own saved
+     * password there. Linked accounts in the list are never touched or removed.
+     */
+    static synchronized void migrateOwnerAccount(Context c) {
+        SharedPreferences p = prefs(c);
+        if (p.getBoolean(OwnerAccount.PREF_MIGRATED, false)) return;
+        try {
+            List<String> linked = googleLinked(c);
+            SharedPreferences.Editor ed = p.edit();
+            int moved = 0;
+            String mp = Secrets.get(c, Secrets.MAIL_PASS);
+            String mu = OwnerAccount.migratedDefault(p.getString("mail_user", ""), linked, mp != null && !mp.trim().isEmpty());
+            if (mu != null) { ed.putString("mail_user", mu); moved++; }
+            String arPass = SecureStore.get(c).getString(EmailAutoReply.SECRET_PASS, "");
+            String ar = OwnerAccount.migratedDefault(p.getString(EmailAutoReply.PREF_ADDR, ""), linked, arPass != null && !arPass.trim().isEmpty());
+            if (ar != null) { ed.putString(EmailAutoReply.PREF_ADDR, ar); moved++; }
+            ed.putBoolean(OwnerAccount.PREF_MIGRATED, true).commit();
+            if (moved > 0) MicDoctor.log("Email: default address moved to the main Google account (" + moved + " setting" + (moved == 1 ? "" : "s") + ")");
+        } catch (Exception e) {
+            MicDoctor.log("Email: couldn't move the default address (" + e.getClass().getSimpleName() + ")");
+        }
+    }
+
     // ---------- 4.4.23: accounts for the chat's email tools ----------
 
     static final String LEGACY_ID = "legacy";
