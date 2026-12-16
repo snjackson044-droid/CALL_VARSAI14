@@ -45,13 +45,25 @@ final class VoiceGuide {
 
     static final String HELP_OVERVIEW = "Here's what I can do. Tap Call and just talk. Ask me to write code, check the weather, read "
             + "your calendar or email, use GitHub, draw pictures, or look through the camera. The three dots menu has: share my "
-            + "screen, game coach, watch my surroundings, VR mode, show me on a TV or Chromecast, Bluetooth, security cameras, Wyze cameras, smart glasses, response speed, history and ideas, Creative Studio, my store agent, app links, Fix-It, machines, offline mode, the web browser, Investigate, Live Studio, the conversation tracker, and help. I can also search the web and send you links in the chat. In "
+            + "screen, game coach, watch my surroundings, VR mode, show me on a TV or Chromecast, Bluetooth, security cameras, Wyze cameras, smart glasses, response speed, history and ideas, Creative Studio, my store agent, app links, Fix-It, machines, offline mode, the web browser, Investigate, Live Studio, the conversation tracker, and help. I can also search the web, send you links in the chat, and do things on websites for you in the Agent Browser, asking you before anything gets submitted. In "
             + "Settings you'll find permissions, check for updates, backup and import, remote machines, AI video and music, Mic test and "
             + "Copy diagnostics for when I'm not hearing you, and Keys, where you back up, restore or import all your keys with one PIN. "
             + "Ask me for help with any one of those and I'll explain it.";
 
     static String help(String topic) {
         String t = topic == null ? "" : topic.toLowerCase(Locale.ROOT);
+        // 4.4.26: the Agent Browser.
+        if (t.contains("agent browser") || t.contains("browser operator") || t.contains("website task") || t.contains("saved login")
+                || t.contains("operate") || t.contains("approval") || t.contains("coder") || (t.contains("browser") && t.contains("agent")))
+            return "Agent Browser: just tell me, go to a website and do something, like go to indeed dot com and apply for the "
+                    + "warehouse job, or sign in to my account and update my address. I open it in the Agent Browser and click, type and "
+                    + "scroll like a person while you watch. Tap Pause, Take over or Stop any time, or tap the page yourself, and switch "
+                    + "Desktop or Mobile site with one button. I always ask first before I sign in, submit, pay, send or post, commit or "
+                    + "merge on GitHub, or delete or change an account: you get a card with exactly what I'll do, and you tap Approve or "
+                    + "Deny, or just say approve or deny. Add Saved logins with the Logins button or in Settings, Web. They stay "
+                    + "encrypted on this phone, I fill them into that site only, and I never see the password. For a 2FA code I ask you, "
+                    + "and you can say it or type it. I keep talking with you while the task runs, and I only work inside CallVars, "
+                    + "not your other apps.";
         // 4.4.25: the realistic Simli face and hologram mode.
         if (t.contains("hologram") || t.contains("holo") || t.contains("simli") || t.contains("realistic face") || t.contains("mirror the face") || t.contains("flip the face"))
             return "Face: Settings, Face. Realistic, Simli, turns my own voice into a lifelike, lip-synced video face; my voice and brain "

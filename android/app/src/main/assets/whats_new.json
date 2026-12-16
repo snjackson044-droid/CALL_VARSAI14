@@ -1,5 +1,11 @@
 {
   "versions": [
+    {"version": "4.4.26", "date": "2026-12-16", "changes": [
+      "Agent Browser: CallVars can now operate websites himself. Say \"go to indeed.com and apply for the warehouse job\" or \"sign in to my account and update my address\" and he opens the site in the Agent Browser, reads it, and clicks, types, picks options, scrolls and uploads files like a person, while you watch. Pause, Take over or Stop any time, or tap the page yourself. A Desktop / Mobile button switches between the desktop and mobile site",
+      "He always asks first: before he signs in, submits a form or application, pays or checks out, sends a message, email or post, commits, pushes, merges or opens a pull request on GitHub, or deletes or changes an account, you get an approval card showing what, where and the exact values (passwords as dots). Tap Approve or Deny, or just say approve or deny",
+      "Saved logins: keep a username and password per site, encrypted on this phone (Agent Browser > Logins, or Settings > Web). He fills them into that site only and never sees or says the password. For 2FA codes he asks you, and you can say the code or type it on the card. Sign-ins stick between sessions, and you can clear one site at a time",
+      "New specialists in Agent levels: the Browser operator for website tasks and the Coder for GitHub work in the browser (edit a file, commit, open a pull request). They work in the background while he keeps talking with you and tells you how it's going. Deep think plans bigger jobs and splits them, like one step to sign in and the next to fill the application. Everything stays inside CallVars; he doesn't control your other apps"
+    ]},
     {"version": "4.4.25", "date": "2026-12-16", "changes": [
       "A realistic face: in Settings > Face pick Realistic (Simli) and paste a Simli API key, and his own voice drives a lifelike, lip-synced video face. His voice and brain don't change. Fred, one of Simli's preset men, is the default, or paste another face ID. Simli's free tier is 50 minutes a month, and the face only connects while you talk, on the Face screen or in hologram mode",
       "With no key, or if Simli doesn't answer in time, you see the layered face as before, with a short note saying why",

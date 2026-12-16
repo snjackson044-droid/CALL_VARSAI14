@@ -2087,6 +2087,13 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
                 .append(title == null || title.isEmpty() ? "" : title + " ").append(url));
         logEntry(new Entry(who, "link", title == null ? "" : title, url));
     }
+    /** 4.4.26: a note from him in the chat (website task progress, approval cards, questions); kept in History, not spoken. */
+    @Override
+    public void postNote(String who, String text) {
+        if (text == null || text.trim().isEmpty()) return;
+        runOnUiThread(() -> transcript.append(transcript.length() > 0 ? "\n\n" : "").append(who).append(": ").append(text));
+        logEntry(new Entry(who, "text", text, ""));
+    }
     @Override public AiClient ai() { return ai; }
     @Override public boolean herSpeaking() { return live != null && live.isSpeaking(); }
     @Override public boolean callRunning() { return live != null && live.isRunning(); }

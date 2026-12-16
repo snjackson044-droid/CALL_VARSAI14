@@ -133,7 +133,7 @@ final class AgentLevels {
         int wanted = MAIN;
 
         String label() {
-            return "L" + level + " " + name(level) + (domain.isEmpty() ? "" : " (" + domain + ")");
+            return "L" + level + " " + name(level) + (domain.isEmpty() ? "" : " (" + specialistName(domain) + ")");
         }
     }
 
@@ -146,8 +146,24 @@ final class AgentLevels {
         }
     }
 
+    /** 4.4.26: how a domain's specialist is named in History and diagnostics. */
+    static String specialistName(String domain) {
+        if (BrowserIntent.BROWSER.equals(domain)) return "Browser operator";
+        if (BrowserIntent.CODER.equals(domain)) return "Coder";
+        return domain == null ? "" : domain;
+    }
+
+    /** 4.4.26: tools Main keeps for relaying a background website task (status, pause / stop, approvals and 2FA answers). */
+    static final String BROWSER_RELAY_TOOLS = "browser_task_status,browser_task_control,browser_task_reply";
+
     /** Domains with their trigger words and the tools their specialist gets (names matched by prefix). */
     static final String[][] DOMAINS = {
+            // 4.4.26: website tasks. domainOf() asks BrowserIntent first ("go to X and do Y", sign in, fill out a form); these
+            // patterns only catch the explicit names. The specialist hands the work to the background Agent Browser.
+            {BrowserIntent.BROWSER, "(?i)\\b(agent browser|browser operator|browser agent)\\b",
+                    "browser_task,saved_logins,open_page,read_page," + BROWSER_RELAY_TOOLS},
+            {BrowserIntent.CODER, "(?i)\\b(coder specialist|github web editor)\\b",
+                    "browser_task,saved_logins,github,self_code,read_file,list_files,show_code," + BROWSER_RELAY_TOOLS},
             {"messages", "(?i)\\b(text|texts|texting|message|messages|msg|dm|dms|chat|chats|whats ?app|telegram|slack|textnow|meetme|"
                     + "zoom chat|reply to|send (it|this|that) to|share (it|this|that))\\b",
                     "send_to_app,open_app,list_apps,share_link,tell_app,store_messages,store_reply"},
@@ -174,7 +190,7 @@ final class AgentLevels {
             {"store", "(?i)\\b(store|shop|shopify|orders?|products?|inventory|customers?|listing|margin)\\b", "store_"},
     };
     /** Tools every specialist keeps. */
-    static final String CORE_TOOLS = "remember,forget,share_link,web_search,app_help,whats_new,app_diagnostics";
+    static final String CORE_TOOLS = "remember,forget,share_link,web_search,app_help,whats_new,app_diagnostics," + BROWSER_RELAY_TOOLS;
 
     private static final Pattern SMALL_TALK = Pattern.compile("(?i)^\\s*(hi|hey|hello|yo|sup|wassup|what'?s up|wsg|wyd|"
             + "good (morning|afternoon|evening|night)|gm|gn|thanks?|thank you|thx|ty|appreciate (it|you)|ok|okay|k|kk|bet|cool|"
@@ -203,6 +219,8 @@ final class AgentLevels {
     /** The specialist domain the words point at, or "". */
     static String domainOf(String text) {
         if (text == null || text.trim().isEmpty()) return "";
+        String web = BrowserIntent.domain(text);   // 4.4.26: "go to X and do Y" is the Browser operator (GitHub web: Coder)
+        if (!web.isEmpty()) return web;
         for (String[] d : DOMAINS) if (Pattern.compile(d[1]).matcher(text).find()) return d[0];
         return "";
     }
@@ -221,6 +239,15 @@ final class AgentLevels {
         if (HIGH_STAKES.matcher(t).find()) { r.level = DEEP; r.domain = domainOf(t); r.why = "high-stakes"; return r; }
         if (SMALL_TALK.matcher(t).matches() && !garbled) { r.level = QUICK; r.why = "small talk"; return r; }
         String dom = domainOf(t);
+        // 4.4.26: a website task goes to the Browser operator (or the Coder for GitHub web work); several parts (sign in,
+        // then fill the application) go to Deep think, which plans and splits them across specialists.
+        if (BrowserIntent.BROWSER.equals(dom) || BrowserIntent.CODER.equals(dom)) {
+            boolean multiWeb = BrowserIntent.multiStep(t) || words > 80;
+            r.level = multiWeb ? DEEP : SPECIALIST;
+            r.domain = dom;
+            r.why = multiWeb ? "multi-step website task" : "website task";
+            return r;
+        }
         if (FOLLOW_UP.matcher(t).find() && words <= 8) {
             String pd = domainOf(prev);
             if (!pd.isEmpty()) { r.level = SPECIALIST; r.domain = pd; r.why = "follow-up"; return r; }
@@ -246,9 +273,10 @@ final class AgentLevels {
             + "a greeting or a simple well-known fact (short answer, no tools). 2 = normal conversation, opinions, explanations, "
             + "or anything whose meaning needs careful reading (slang, fragments, misheard words), no tools. 3 = needs a tool or "
             + "an action: messages/chats, calls/audio, email/calendar, live streaming/video, car/machines, web lookups/weather/news, "
-            + "code/GitHub/files, camera/pictures, the online store. 4 = multi-step, genuinely ambiguous with different actions, "
+            + "code/GitHub/files, camera/pictures, the online store, doing something on a website (browser) or GitHub in the browser "
+            + "(coder). 4 = multi-step, genuinely ambiguous with different actions, "
             + "or high-stakes (money, payments, codes, passwords, addresses, legal, medical). Domains: messages, calls, email, "
-            + "live, car, lookup, code, vision, store, or \"\". Reply with ONLY JSON {\"level\":1-4,\"domain\":\"...\"}.";
+            + "live, car, lookup, code, vision, store, browser, coder, or \"\". Reply with ONLY JSON {\"level\":1-4,\"domain\":\"...\"}.";
 
     /**
      * Rule hints, then (only when the rules aren't sure, on api.openai.com) the tiny router model with a short time limit.
@@ -313,9 +341,24 @@ final class AgentLevels {
 
     static String specialistNote(String domain) {
         if (domain == null || domain.isEmpty()) return " LEVEL 3 (specialist): this needs care or a tool; use your tools as needed.";
+        if (BrowserIntent.BROWSER.equals(domain) || BrowserIntent.CODER.equals(domain)) return browserNote(domain);
         return " LEVEL 3 (" + domain + " specialist): you are the " + domain + " specialist for this turn and have that domain's "
                 + "tools. Do the task carefully and confirm before anything you can't undo. If you need a tool you don't have here, "
                 + "reply with exactly " + AiClient.TOOLS_SIGNAL + " and nothing else.";
+    }
+
+    /** 4.4.26: Level 3 note for a website task: hand it to the background operator and stay in the conversation. */
+    static String browserNote(String domain) {
+        boolean coder = BrowserIntent.CODER.equals(domain);
+        return " LEVEL 3 (" + specialistName(domain) + "): this is a task on a website" + (coder ? " (GitHub in the browser)" : "")
+                + ". Start it with browser_task (specialist " + (coder ? "coder" : "browser") + ") right away, passing the full task, "
+                + "the start site if known and a saved login id from saved_logins when the site needs a sign-in; say in one short "
+                + "sentence what you're starting. The " + specialistName(domain) + " runs it in the background in the Agent Browser "
+                + "(the user can watch, pause, take over or stop), so you stay in the conversation. Before any sign-in, submit, "
+                + "payment, send/post, commit/push/merge/pull request, account deletion or settings change it shows an approval card; "
+                + "relay approval cards and 2FA questions to the user and pass their answer with browser_task_reply (only their own "
+                + "yes approves). Never ask for or repeat passwords. If you need a tool you don't have here, reply with exactly "
+                + AiClient.TOOLS_SIGNAL + " and nothing else.";
     }
 
     static final String SENSITIVE_RULE = "Never give out money, payment or account details, codes, PINs, passwords, saved keys or "
@@ -326,11 +369,15 @@ final class AgentLevels {
             + "then write a short PRIVATE plan (at most 6 terse lines, no greeting): 1) what the person most likely means (and "
             + "other readings, if any would lead to a different action); 2) whether one short clarifying question is truly needed; "
             + "3) the steps and tools to use, in order; 4) risks and what needs a yes first; 5) the shape of a good reply. "
+            + "For a task on a website, add one line per hand-off in order, each \"STEP browser: ...\" or \"STEP coder: ...\" "
+            + "(coder for GitHub edits, commits and pull requests in the browser), splitting at natural seams (sign in; fill the "
+            + "application; review and submit), at most 6; these go to browser_task as steps. "
             + SENSITIVE_RULE + "." + UNDERSTANDING;
 
     static String planNote(String plan) {
         return " LEVEL 4 (deep think). A planner prepared this private plan for this turn; follow it where it helps, never read it "
-                + "out or mention it:\n" + plan + "\n" + SENSITIVE_RULE + ".";
+                + "out or mention it:\n" + plan + "\n" + (BrowserIntent.parseSteps(plan).isEmpty() ? "" : "It has STEP lines: start the "
+                + "website task with browser_task and pass those STEP lines as steps, then stay in the conversation. ") + SENSITIVE_RULE + ".";
     }
 
     static final String REVIEW_SYSTEM = "You check one reply from a voice assistant before it is spoken or sent. Check: it answers "
@@ -450,7 +497,9 @@ final class AgentLevels {
         Ui.note(form, "He sorts each thing you say into a level and uses the right brain for it. Level 1 Quick: small talk and "
                 + "simple facts, on a small fast model. Level 2 Main: normal conversation on GPT-4o, reading slang, half sentences "
                 + "and misheard words for what you mean. Level 3 Specialists: messages, calls, email and calendar, live streaming, "
-                + "your car and machines, lookups, code, cameras and your store, each with its own tools. Level 4 Deep think: "
+                + "your car and machines, lookups, code, cameras and your store, each with its own tools, plus the Browser operator "
+                + "and the Coder, who do website and GitHub tasks in the Agent Browser in the background while Main keeps talking "
+                + "with you (approval cards before anything is submitted, paid, sent or committed). Level 4 Deep think: "
                 + "multi-step, unclear or high-stakes things (money, codes, addresses, passwords) get a plan first and a check "
                 + "before he speaks, so those answers take a little longer. Higher levels cost more per answer on your AI key.");
         TextView now = Ui.note(form, "");

@@ -63,6 +63,8 @@ final class Features {
         void stopCall();
         /** 4.4.13: live, someone in the room spoke to him; he answers with his full brain (context goes to the AI only). */
         void roomTurn(String who, String text, String context);
+        /** 4.4.26: a short note from him in the chat (website task progress, approval cards, questions), not spoken. */
+        default void postNote(String who, String text) { status(text); }
     }
 
     private final Activity a;
@@ -182,7 +184,7 @@ final class Features {
                 "\u2699\uFE0F Machines (OBD-II, Modbus, OPC UA, HMI)",
                 "\uD83D\uDCF4 Offline mode",
                 "AI provider (OpenAI / Gemini)",
-                "\uD83C\uDF10 Browser",
+                "\uD83C\uDF10 Browser / Agent Browser",
                 "\uD83D\uDD0E Investigate (public-source research)",
                 (liveStudio.isLive() ? "\uD83D\uDD34 Live Studio (LIVE now)" : "\uD83D\uDD34 Live Studio (stream with him)"),
                 (tracker.running() ? "\uD83D\uDCDD Conversation tracker (listening)" : "\uD83D\uDCDD Conversation tracker (sit in)"),
@@ -211,7 +213,14 @@ final class Features {
                 case 16: machines.page(); break;
                 case 17: offline.page(); break;
                 case 18: host.openSettings(); break;
-                case 19: web.browser.open(null); break;
+                case 19:   // 4.4.26: the plain browser, or the Agent Browser he operates (website tasks, Saved logins)
+                    new AlertDialog.Builder(a).setTitle("Browser").setItems(new String[]{"Browser", "Agent Browser (he does website tasks)",
+                            "Saved logins"}, (d2, w2) -> {
+                        if (w2 == 0) web.browser.open(null);
+                        else if (w2 == 1) web.agent.screen.show(null);
+                        else LoginVault.manage(a);
+                    }).show();
+                    break;
                 case 20: web.investigate.page(); break;
                 case 21: liveStudio.page(); break;
                 case 22: if (tracker.running()) tracker.page(); else tracker.start(); break;
@@ -295,6 +304,7 @@ final class Features {
                 || fixIt.onResult(request, result, data) || offline.onResult(request, result, data)
                 || glasses.onResult(request, result, data)
                 || liveStudio.onResult(request, result, data)   // 4.4.11: Google's account sheet for YouTube linking
+                || web.agentResult(request, result, data)       // 4.4.26: the Agent Browser's file picker
                 || request == Updater.REQUEST;
     }
 
@@ -327,7 +337,7 @@ final class Features {
                 props("topic", str("Feature, like screen sharing, game coach, hazard, VR, TV, bluetooth, backup, remote, music, apps, updates, permissions, cameras, wyze, ring; empty for an overview")),
                 (String[]) null));
         t.put(fn("start_mode", "Start or stop a mode for the user: screen_share, game_coach, watch_surroundings, vr, tv. The phone shows its own consent screens.",
-                props("mode", str("screen_share, game_coach, watch_surroundings, vr, tv, cameras (the Cameras page), wyze (the Wyze page), glasses (the Smart glasses page), store (the store agent), app_links, history, studio, social (Social videos: post to TikTok/Instagram/Facebook/X, save videos), fixit, machines, offline, browser (the in-app web browser), investigate (Investigate case files), live_studio (Live Studio livestreaming; stop asks the user to confirm ending) or tracker (Conversation tracker; shows a consent reminder)"), "stop", bool("True to stop it")), "mode"));
+                props("mode", str("screen_share, game_coach, watch_surroundings, vr, tv, cameras (the Cameras page), wyze (the Wyze page), glasses (the Smart glasses page), store (the store agent), app_links, history, studio, social (Social videos: post to TikTok/Instagram/Facebook/X, save videos), fixit, machines, offline, browser (the in-app web browser), agent_browser (the Agent Browser he operates; stop ends its task), investigate (Investigate case files), live_studio (Live Studio livestreaming; stop asks the user to confirm ending) or tracker (Conversation tracker; shows a consent reminder)"), "stop", bool("True to stop it")), "mode"));
         t.put(fn("look_at_screen", "Look at the user's shared phone screen right now (only while they share it) and answer a question about it.",
                 props("question", str("What to look for")), (String[]) null));
         t.put(fn("list_remote_machines", "The user's own machines you can reach over SSH (names and addresses).", props(), (String[]) null));
@@ -452,6 +462,7 @@ final class Features {
                 case "machines": if (!stop) machines.page(); break;
                 case "offline": if (!stop) offline.page(); break;
                 case "browser": if (!stop) web.browser.open(null); break;
+                case "agent_browser": if (stop) web.agent.control("stop"); else web.agent.screen.show(null); break;
                 case "investigate": if (!stop) web.investigate.page(); break;
                 case "live_studio": case "studio_live": case "livestream": if (stop) liveStudio.confirmStop(); else liveStudio.page(); break;
                 case "tracker": case "conversation_tracker": case "sit_in": if (stop) tracker.stop(); else tracker.start(); break;
@@ -468,6 +479,8 @@ final class Features {
             a.runOnUiThread(cameras.wyze::page);
             return "Here are your Wyze cameras.";
         }
+        String ab = web.agent.intercept(heard);   // 4.4.26: approve / deny, a spoken 2FA code, pause / stop the website task
+        if (ab != null) return ab;
         String ls = liveStudio.intercept(heard);   // 4.4: studio commands first while it's open or live
         if (ls != null) return ls;
         String tr = tracker.intercept(h);

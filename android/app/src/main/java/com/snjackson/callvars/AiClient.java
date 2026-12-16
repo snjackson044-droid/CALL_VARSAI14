@@ -136,6 +136,31 @@ final class AiClient {
         return mm.isNull("content") ? "" : mm.optString("content", "");
     }
 
+    /**
+     * 4.4.26: one chat turn with tools and its own message list (the Agent Browser's Browser operator / Coder loop). Not
+     * synchronized and touches no conversation history, so Main keeps talking while a website task runs. If the service
+     * refuses the model name, the Model field's model answers instead. Returns the assistant message.
+     */
+    JSONObject chatOnce(String useModel, JSONArray messages, JSONArray tools, int maxTokens, int readTimeoutMs) throws Exception {
+        if (offlineNow()) throw new Exception("Website tasks need the online AI (Offline mode is on).");
+        String m = useModel == null || useModel.trim().isEmpty() ? model : useModel.trim();
+        JSONObject body = new JSONObject().put("model", m).put("messages", messages);
+        if (tools != null && tools.length() > 0) body.put("tools", gemini() ? Provider.geminiSafe(tools) : tools);
+        boolean openai = !gemini() && chatUrl != null && chatUrl.contains("api.openai.com");
+        if (openai && maxTokens > 0) body.put("max_completion_tokens", maxTokens);
+        else if (gemini() && maxTokens > 0) body.put("max_tokens", Math.max(maxTokens, 2048));
+        String response;
+        try {
+            response = post(chatUrl, "application/json", body.toString().getBytes(StandardCharsets.UTF_8), key, readTimeoutMs);
+        } catch (Exception e) {
+            String em = String.valueOf(e.getMessage());
+            if (m.equals(model) || !(em.startsWith("HTTP 400") || em.startsWith("HTTP 404"))) throw e;
+            body.put("model", model);
+            response = post(chatUrl, "application/json", body.toString().getBytes(StandardCharsets.UTF_8), key, readTimeoutMs);
+        }
+        return new JSONObject(response).getJSONArray("choices").getJSONObject(0).getJSONObject("message");
+    }
+
     /** Looks at one picture and answers a question about it. */
     String see(String dataUrl, String question) throws Exception {
         JSONArray content = new JSONArray()

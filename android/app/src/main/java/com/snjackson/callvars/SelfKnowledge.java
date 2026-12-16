@@ -221,6 +221,19 @@ final class SelfKnowledge {
                 + "preset Fred; free tier 50 min/month; connects only during a conversation, on the Face screen or in hologram, and falls "
                 + "back to the layered face on no key, error or timeout). Hologram mode: pure black screen, no buttons, face centred at full "
                 + "brightness, screen kept on, optional mirror; Holo button on the Face screen; long-press or Back leaves it");
+        // 4.4.26: the Agent Browser (never a login's password or username in full).
+        int logins = LoginVault.all(c).size();
+        s.add("Agent Browser (4.4.26): you can operate websites yourself, like a computer-use agent, with the user's approval. Start a "
+                + "website task with browser_task (specialist browser, or coder for GitHub edits / commits / pull requests in the browser); "
+                + "the Browser operator / Coder works in the background in the Agent Browser (observe -> decide -> act, about 40 steps, "
+                + "stops and asks if it loops twice) while you keep talking; the user can watch, Pause, Take over, Stop or tap the page. "
+                + "You MUST get the user's approval before any sign-in submit, form/application submit, payment/checkout, sending a "
+                + "message/email/post, GitHub commit/push/merge/pull request, account deletion or settings change: the app shows an "
+                + "approval card (what, where, exact values, secrets hidden) and waits; you relay it and pass only the user's own yes "
+                + "(browser_task_reply). Saved logins: " + logins + " saved (" + (logins == 0 ? "the user adds them with the Logins button or "
+                + "Settings > Web" : "ids via saved_logins") + "); they're encrypted on the phone, filled by id on their own site only, and "
+                + "you never see or say passwords. 2FA codes: it asks the user (they say or type it). Cookies persist (per-site clear). "
+                + "It only operates websites inside CallVars, never other apps (no accessibility control)");
         s.add("Calendar: reads and adds events on the phone's calendars (needs the calendar permission)");
         boolean openai = !prefs.getString("provider", "").equals(Provider.GEMINI) || !Secrets.get(c, Secrets.OPENAI_KEY).trim().isEmpty();
         s.add("AI service: " + (prefs.getString("provider", Provider.OPENAI).equals(Provider.GEMINI) ? "Gemini" : "OpenAI-compatible")
