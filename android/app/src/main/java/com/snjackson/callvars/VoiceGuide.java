@@ -94,7 +94,8 @@ final class VoiceGuide {
                     + "read, click, type and scroll. Sign in to sites yourself right there and you stay signed in. Before I click anything "
                     + "that buys, pays, sends, posts, deletes, subscribes or confirms, you get a yes or no on screen, and I never type "
                     + "passwords or card numbers; you type those. Search works with no key; a Brave or Google search key in Settings, Web, "
-                    + "makes it steadier.";
+                    + "makes it steadier, and with both I search Brave and Google at the same time and combine the results. I can "
+                    + "also stick to recent pages, one website, pictures, or newest first.";
         if (t.contains("link") || t.contains("video in chat") || t.contains("preview"))
             return "Links in chat: when you type to me, I can send links. Tap one to open it in the in-app browser, or press and hold for "
                     + "Chrome, copy or share. Pictures show right in the chat, YouTube links show a thumbnail you tap to play, video files "

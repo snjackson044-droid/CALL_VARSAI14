@@ -46,9 +46,19 @@ final class WebHub {
     // ---------- AI tools (simple schemas so they work on OpenAI and Gemini alike) ----------
 
     void schema(JSONArray t) throws Exception {
-        t.put(fn("web_search", "Search the web for current information. Returns the top results with title, link and snippet. Then use "
-                        + "read_page on the best ones. Cite the links you used.",
-                props("query", str("What to search for"), "count", num("How many results, 1 to 10 (default 6)")), "query"));
+        t.put(fn("web_search", "Search the web for current information. Returns the top results with title, link and snippet "
+                        + "(with both a Brave and a Google key, both engines are searched and combined; [Brave+Google] marks results "
+                        + "both found). Then use read_page on the best ones. Cite the links you used. Use the options on your own: "
+                        + "news, scores, prices or anything happening now -> freshness week (day for today's news); one website -> site; "
+                        + "pictures or photos -> type images; latest first -> sort date; another country or language -> country/language.",
+                props("query", str("What to search for (don't add site: yourself; use site)"),
+                        "count", num("How many results, 1 to 15 (default 8)"),
+                        "freshness", str("Only recent pages: day, week, month or year (leave empty for any time)"),
+                        "site", str("Only this website's pages, e.g. nytimes.com"),
+                        "type", str("web (default) or images (returns image links and the page each came from)"),
+                        "sort", str("relevance (default) or date (newest first)"),
+                        "country", str("Two-letter country for local results, default us"),
+                        "language", str("Two-letter language of the results, default en")), "query"));
         t.put(fn("read_page", "Read a web page and get its main text (scripts, menus and footers removed, about 12,000 characters max).",
                 props("url", str("The page's full link")), "url"));
         t.put(fn("open_page", "Open a web page in the in-app browser on the user's screen, so they can see it, sign in or take over. "
@@ -85,7 +95,9 @@ final class WebHub {
             case "web_search": {
                 String q = args.optString("query", "").trim();
                 if (!online()) return queued("Search the web for: " + q);
-                try { return web.searchText(q, args.optInt("count", 6)); }
+                SearchOptions so = SearchOptions.of(args.optString("freshness", args.optString("recent", "")), args.optString("site", ""),
+                        args.optString("type", ""), args.optString("sort", ""), args.optString("country", ""), args.optString("language", ""));
+                try { return web.searchText(q, args.optInt("count", SearchMerge.DEFAULT_COUNT), so); }
                 catch (Exception e) { return "Search failed: " + e.getMessage(); }
             }
             case "read_page": {
@@ -155,8 +167,9 @@ final class WebHub {
     Runnable settingsSection(LinearLayout form) {
         Ui.header(form, "Web (search, browser, Investigate)");
         Ui.note(form, "Web search works without a key (DuckDuckGo). Optional: a Brave Search API key (api-dashboard.search.brave.com, "
-                + "free tier) or a Google Programmable Search key + search engine ID (cx) gives steadier results; it's used when set. "
-                + "Now using: " + web.engine() + ".");
+                + "free tier) and/or a Google Programmable Search key + search engine ID (cx) give steadier results. With both set, "
+                + "every search asks Brave and Google at the same time and combines the results; if one fails the other is used, "
+                + "and DuckDuckGo if both fail. Now using: " + web.configured() + ".");
         EditText brave = Ui.field(form, "Brave Search API key (optional)", prefs.getString("brave_key", ""), true);
         EditText gk = Ui.field(form, "Google Programmable Search API key (optional)", prefs.getString("google_cse_key", ""), true);
         EditText cx = Ui.field(form, "Google search engine ID (cx)", prefs.getString("google_cse_cx", ""), false);

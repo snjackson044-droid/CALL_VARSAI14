@@ -21,8 +21,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 4.3.1: web search and page reading for his tools. Search uses the user's Brave Search API key or Google Programmable
- * Search key + cx when set in Settings, otherwise DuckDuckGo's no-key HTML page. Pages come back as cleaned, readable
+ * 4.3.1: web search and page reading for his tools. 4.4.24: with both a Brave Search API key and a Google Programmable
+ * Search key + cx in Settings, both engines are asked at once and their results combined (SearchMerge); with one, that one;
+ * DuckDuckGo's no-key HTML page when none answers. Optional SearchOptions: freshness, site, images, newest first, country/language. Pages come back as cleaned, readable
  * text (scripts, styles, menus and footers removed), capped at about 12,000 characters.
  */
 final class WebTools {
@@ -30,66 +31,189 @@ final class WebTools {
             + "Chrome/130.0 Mobile Safari/537.36";
     static final int PAGE_CAP = 12000;
 
-    /** One search result. */
+    /** One search result. source says which engine(s) found it ("Brave+Google" when both did); image is set for image results. */
     static final class Result {
         final String title, url, snippet;
+        String source = "", image = "";
         Result(String title, String url, String snippet) { this.title = title; this.url = url; this.snippet = snippet; }
     }
 
     private final SharedPreferences prefs;
+    /** What answered the last search, e.g. "Brave + Google" or "Brave (Google failed: HTTP 429)". Never holds a key. */
+    private volatile String lastEngine = null;
+    /** The same, for the search this thread ran last (so a result header never shows another search's engines). */
+    private final ThreadLocal<String> threadEngine = new ThreadLocal<>();
+
+    /** 4.4.24: both keyed engines run at once; each gets this long before it's treated as failed. */
+    static final long ENGINE_TIMEOUT_MS = 8000;
+    private static final java.util.concurrent.ExecutorService POOL = java.util.concurrent.Executors.newCachedThreadPool(r -> {
+        Thread t = new Thread(r, "web-search");
+        t.setDaemon(true);
+        return t;
+    });
 
     WebTools(SharedPreferences prefs) { this.prefs = prefs; }
 
-    String engine() {
-        if (!prefs.getString("brave_key", "").trim().isEmpty()) return "Brave Search";
-        if (!prefs.getString("google_cse_key", "").trim().isEmpty() && !prefs.getString("google_cse_cx", "").trim().isEmpty())
-            return "Google Programmable Search";
+    private String braveKey() { return prefs.getString("brave_key", "").trim(); }
+    private String googleKey() { return prefs.getString("google_cse_key", "").trim(); }
+    private String googleCx() { return prefs.getString("google_cse_cx", "").trim(); }
+    boolean braveSet() { return !braveKey().isEmpty(); }
+    boolean googleSet() { return !googleKey().isEmpty() && !googleCx().isEmpty(); }
+
+    /** The engines the saved keys give, for Settings: "Brave + Google (combined)", "Brave Search", "Google Programmable Search" or "DuckDuckGo". */
+    String configured() {
+        if (braveSet() && googleSet()) return "Brave + Google (combined)";
+        if (braveSet()) return "Brave Search";
+        if (googleSet()) return "Google Programmable Search";
         return "DuckDuckGo";
+    }
+
+    /** What answered this thread's last search (else anyone's last; which engines, and why one didn't), or the configured engines before any search. */
+    String engine() {
+        String l = threadEngine.get();
+        if (l == null) l = lastEngine;
+        return l != null ? l : configured();
     }
 
     // ---------- Search ----------
 
-    List<Result> search(String query, int count) throws Exception {
+    List<Result> search(String query, int count) throws Exception { return search(query, count, SearchOptions.defaults()); }
+
+    /**
+     * 4.4.24: with both a Brave key and a Google key + cx, both are asked in parallel (about 8 s each) and the results are
+     * merged (SearchMerge: deduped by link, interleaved by rank, found-by-both first, tagged with their engines). With one
+     * key, that engine; if one engine fails or finds nothing the other's results are used; if every keyed engine fails,
+     * DuckDuckGo. Errors never include key values.
+     */
+    List<Result> search(String query, int count, SearchOptions opt) throws Exception {
         if (query == null || query.trim().isEmpty()) throw new Exception("No search words given.");
-        count = Math.max(1, Math.min(10, count <= 0 ? 6 : count));
-        String brave = prefs.getString("brave_key", "").trim();
-        String gk = prefs.getString("google_cse_key", "").trim(), cx = prefs.getString("google_cse_cx", "").trim();
-        Exception keyed = null;
-        try {
-            if (!brave.isEmpty()) return brave(query, count, brave);
-            if (!gk.isEmpty() && !cx.isEmpty()) return google(query, count, gk, cx);
-        } catch (Exception e) {
-            keyed = e;   // a bad or used-up key: fall back to the no-key search so he still gets results
+        if (opt == null) opt = SearchOptions.defaults();
+        final int n = SearchMerge.clampCount(count);
+        final String q = query.trim();
+        final SearchOptions o = opt;
+        final String bk = braveKey(), gk = googleKey(), cx = googleCx();
+        final boolean bSet = !bk.isEmpty(), gSet = !gk.isEmpty() && !cx.isEmpty();
+
+        List<SearchMerge.Hit> bHits = null, gHits = null;
+        String bErr = null, gErr = null;
+        if (bSet || gSet) {
+            java.util.concurrent.Future<List<SearchMerge.Hit>> bf = bSet ? POOL.submit(() -> o.images ? braveImages(q, n, bk, o) : brave(q, n, bk, o)) : null;
+            java.util.concurrent.Future<List<SearchMerge.Hit>> gf = gSet ? POOL.submit(() -> google(q, n, gk, cx, o)) : null;
+            long deadline = System.currentTimeMillis() + ENGINE_TIMEOUT_MS;
+            if (bf != null) try { bHits = bf.get(Math.max(1, deadline - System.currentTimeMillis()), java.util.concurrent.TimeUnit.MILLISECONDS); }
+                catch (Exception e) { bErr = failure(e, bk); bf.cancel(true); }
+            if (gf != null) try { gHits = gf.get(Math.max(1, deadline - System.currentTimeMillis()), java.util.concurrent.TimeUnit.MILLISECONDS); }
+                catch (Exception e) { gErr = failure(e, gk, cx); gf.cancel(true); }
         }
+        int bc = bHits == null ? 0 : bHits.size(), gc = gHits == null ? 0 : gHits.size();
+        String label = SearchMerge.label("Brave", bSet, bc, bErr, "Google", gSet, gc, gErr);
+        if (label != null) {
+            // Newest-first searches lead with Google (Brave can't sort by date); otherwise Brave1, Google1, Brave2 ...
+            List<SearchMerge.Hit> merged = o.sortDate
+                    ? SearchMerge.merge(gHits, "Google", bHits, "Brave", n)
+                    : SearchMerge.merge(bHits, "Brave", gHits, "Google", n);
+            setEngine(label + (bSet && gSet && bc > 0 && gc > 0 && o.sortDate ? " (newest first from Google)" : ""));
+            return results(merged);
+        }
+        // Every keyed engine failed or found nothing (or none is set): DuckDuckGo, as before.
+        String keyed = bSet || gSet ? (bSet ? SearchMerge.why("Brave", bErr) : "")
+                + (bSet && gSet ? "; " : "") + (gSet ? SearchMerge.why("Google", gErr) : "") : null;
         try {
-            return duck(query, count);
+            List<SearchMerge.Hit> d = duck(o.braveQuery(q), n, o);
+            setEngine("DuckDuckGo" + (keyed != null ? " (" + keyed + ")" : "")
+                    + (o.images ? " (image search needs a Brave or Google key; these are web pages)" : ""));
+            return results(SearchMerge.tag(d, "DuckDuckGo", n));
         } catch (Exception e) {
-            if (keyed != null) throw new Exception(engine() + " failed (" + keyed.getMessage() + ") and DuckDuckGo failed too (" + e.getMessage() + ")");
-            throw e;
+            String msg = scrub(e.getMessage(), bk, gk, cx);
+            setEngine("none (" + (keyed != null ? keyed + "; " : "") + "DuckDuckGo failed: " + msg + ")");
+            if (keyed != null) throw new Exception(keyed + ", and DuckDuckGo failed too (" + msg + ")");
+            throw new Exception(msg);
         }
     }
 
-    private List<Result> brave(String q, int n, String key) throws Exception {
-        String body = get("https://api.search.brave.com/res/v1/web/search?count=" + n + "&q=" + enc(q),
-                new String[]{"X-Subscription-Token", key, "Accept", "application/json"}, 1_000_000).text;
-        JSONArray r = new JSONObject(body).optJSONObject("web") == null ? new JSONArray()
-                : new JSONObject(body).getJSONObject("web").optJSONArray("results");
+    private void setEngine(String label) {
+        lastEngine = label;
+        threadEngine.set(label);
+    }
+
+    private static List<Result> results(List<SearchMerge.Hit> hits) {
         List<Result> out = new ArrayList<>();
-        for (int i = 0; r != null && i < r.length() && out.size() < n; i++) {
-            JSONObject o = r.getJSONObject(i);
-            out.add(new Result(strip(o.optString("title")), o.optString("url"), strip(o.optString("description"))));
+        for (SearchMerge.Hit h : hits) {
+            Result r = new Result(h.title, h.url, h.snippet);
+            r.source = h.source();
+            r.image = h.image;
+            out.add(r);
         }
         return out;
     }
 
-    private List<Result> google(String q, int n, String key, String cx) throws Exception {
-        String body = get("https://www.googleapis.com/customsearch/v1?num=" + n + "&key=" + enc(key) + "&cx=" + enc(cx) + "&q=" + enc(q),
-                null, 1_000_000).text;
-        JSONArray r = new JSONObject(body).optJSONArray("items");
-        List<Result> out = new ArrayList<>();
+    /** A plain failure reason with any key text removed. */
+    private static String failure(Exception e, String... secrets) {
+        Throwable t = e instanceof java.util.concurrent.ExecutionException && e.getCause() != null ? e.getCause() : e;
+        if (t instanceof java.util.concurrent.TimeoutException) return "no answer in " + (ENGINE_TIMEOUT_MS / 1000) + " s";
+        String m = t.getMessage();
+        return scrub(m == null || m.isEmpty() ? t.getClass().getSimpleName() : m, secrets);
+    }
+
+    static String scrub(String msg, String... secrets) {
+        if (msg == null) return "";
+        for (String s : secrets) if (s != null && s.length() >= 4) msg = msg.replace(s, "[key]").replace(enc(s), "[key]");
+        return msg;
+    }
+
+    private List<SearchMerge.Hit> brave(String q, int n, String key, SearchOptions o) throws Exception {
+        String body = get("https://api.search.brave.com/res/v1/web/search?count=" + Math.min(20, n) + "&q=" + enc(o.braveQuery(q)) + o.braveParams(),
+                new String[]{"X-Subscription-Token", key, "Accept", "application/json"}, 1_000_000).text;
+        JSONObject web = new JSONObject(body).optJSONObject("web");
+        JSONArray r = web == null ? null : web.optJSONArray("results");
+        List<SearchMerge.Hit> out = new ArrayList<>();
         for (int i = 0; r != null && i < r.length() && out.size() < n; i++) {
-            JSONObject o = r.getJSONObject(i);
-            out.add(new Result(o.optString("title"), o.optString("link"), o.optString("snippet").replace('\n', ' ')));
+            JSONObject x = r.getJSONObject(i);
+            String age = x.optString("age", "");
+            String desc = strip(x.optString("description"));
+            out.add(new SearchMerge.Hit(strip(x.optString("title")), x.optString("url"), age.isEmpty() ? desc : age + " — " + desc));
+        }
+        return out;
+    }
+
+    private List<SearchMerge.Hit> braveImages(String q, int n, String key, SearchOptions o) throws Exception {
+        String body = get("https://api.search.brave.com/res/v1/images/search?count=" + Math.min(50, n) + "&q=" + enc(o.braveQuery(q)) + o.braveParams(),
+                new String[]{"X-Subscription-Token", key, "Accept", "application/json"}, 1_000_000).text;
+        JSONArray r = new JSONObject(body).optJSONArray("results");
+        List<SearchMerge.Hit> out = new ArrayList<>();
+        for (int i = 0; r != null && i < r.length() && out.size() < n; i++) {
+            JSONObject x = r.getJSONObject(i);
+            JSONObject props = x.optJSONObject("properties");
+            JSONObject thumb = x.optJSONObject("thumbnail");
+            String img = props != null ? props.optString("url", "") : "";
+            if (img.isEmpty() && thumb != null) img = thumb.optString("src", "");
+            if (img.isEmpty()) continue;
+            out.add(new SearchMerge.Hit(strip(x.optString("title")), x.optString("url", img), "Image from " + x.optString("source", x.optString("url")), img));
+        }
+        return out;
+    }
+
+    /** Google returns at most 10 per request, so 11 to 15 results take a second page (start=11). */
+    private List<SearchMerge.Hit> google(String q, int n, String key, String cx, SearchOptions o) throws Exception {
+        List<SearchMerge.Hit> out = new ArrayList<>();
+        for (int start = 1; start <= n && start <= 91; start += 10) {
+            int num = Math.min(10, n - start + 1);
+            String body = get("https://www.googleapis.com/customsearch/v1?num=" + num + (start > 1 ? "&start=" + start : "")
+                    + "&key=" + enc(key) + "&cx=" + enc(cx) + "&q=" + enc(q) + o.googleParams(), null, 1_000_000).text;
+            JSONArray r = new JSONObject(body).optJSONArray("items");
+            if (r == null || r.length() == 0) break;
+            for (int i = 0; i < r.length() && out.size() < n; i++) {
+                JSONObject x = r.getJSONObject(i);
+                if (o.images) {
+                    JSONObject im = x.optJSONObject("image");
+                    String page = im == null ? "" : im.optString("contextLink", "");
+                    out.add(new SearchMerge.Hit(x.optString("title"), page.isEmpty() ? x.optString("link") : page,
+                            "Image from " + x.optString("displayLink", page), x.optString("link")));
+                } else {
+                    out.add(new SearchMerge.Hit(x.optString("title"), x.optString("link"), x.optString("snippet").replace('\n', ' ')));
+                }
+            }
+            if (r.length() < num) break;
         }
         return out;
     }
@@ -99,14 +223,14 @@ final class WebTools {
     private static final Pattern LITE_A = Pattern.compile("<a[^>]+href=\"([^\"]+)\"[^>]*class=['\"]result-link['\"][^>]*>(.*?)</a>", Pattern.DOTALL);
     private static final Pattern LITE_SNIP = Pattern.compile("class=['\"]result-snippet['\"][^>]*>(.*?)</td>", Pattern.DOTALL);
 
-    private List<Result> duck(String q, int n) throws Exception {
+    private List<SearchMerge.Hit> duck(String q, int n, SearchOptions o) throws Exception {
         String html;
         // The POST form is what DuckDuckGo's own HTML page sends; GET is more often answered with a bot check.
-        Fetched f = post("https://html.duckduckgo.com/html/", "q=" + enc(q) + "&kl=us-en");
+        Fetched f = post("https://html.duckduckgo.com/html/", "q=" + enc(q) + o.duckForm());
         html = f.text;
-        List<Result> out = parseDuck(html, DDG_A, DDG_SNIP, n);
+        List<SearchMerge.Hit> out = parseDuck(html, DDG_A, DDG_SNIP, n);
         if (out.isEmpty()) {
-            Fetched l = post("https://lite.duckduckgo.com/lite/", "q=" + enc(q));
+            Fetched l = post("https://lite.duckduckgo.com/lite/", "q=" + enc(q) + o.duckForm());
             out = parseDuck(l.text, LITE_A, LITE_SNIP, n);
             if (out.isEmpty()) {
                 String all = (html + l.text).toLowerCase(Locale.ROOT);
@@ -119,8 +243,8 @@ final class WebTools {
         return out;
     }
 
-    private static List<Result> parseDuck(String html, Pattern a, Pattern snip, int n) {
-        List<Result> out = new ArrayList<>();
+    private static List<SearchMerge.Hit> parseDuck(String html, Pattern a, Pattern snip, int n) {
+        List<SearchMerge.Hit> out = new ArrayList<>();
         if (html == null) return out;
         // Split into result blocks so each snippet stays with its link; skip ads.
         String[] blocks = html.split("<div class=\"result |<tr>\\s*<td[^>]*>\\s*\\d+\\.");
@@ -132,14 +256,14 @@ final class WebTools {
             String url = ddgTarget(decodeEntities(m.group(1)));
             if (url == null || url.contains("duckduckgo.com/y.js")) continue;
             Matcher s = snip.matcher(b);
-            out.add(new Result(strip(m.group(2)), url, s.find() ? strip(s.group(1)) : ""));
+            out.add(new SearchMerge.Hit(strip(m.group(2)), url, s.find() ? strip(s.group(1)) : ""));
         }
         if (out.isEmpty()) {   // block split failed: pair links and snippets in order
             Matcher m = a.matcher(html), s = snip.matcher(html);
             while (m.find() && out.size() < n) {
                 String url = ddgTarget(decodeEntities(m.group(1)));
                 if (url == null || url.contains("duckduckgo.com/y.js")) continue;
-                out.add(new Result(strip(m.group(2)), url, s.find() ? strip(s.group(1)) : ""));
+                out.add(new SearchMerge.Hit(strip(m.group(2)), url, s.find() ? strip(s.group(1)) : ""));
             }
         }
         return out;
@@ -162,17 +286,28 @@ final class WebTools {
         }
     }
 
-    String searchText(String query, int count) throws Exception {
-        List<Result> rs = search(query, count);
-        if (rs.isEmpty()) return "No results for \"" + query + "\" (" + engine() + ").";
-        StringBuilder sb = new StringBuilder("Results for \"" + query + "\" from " + engine() + ":\n");
+    String searchText(String query, int count) throws Exception { return searchText(query, count, SearchOptions.defaults()); }
+
+    String searchText(String query, int count, SearchOptions opt) throws Exception {
+        if (opt == null) opt = SearchOptions.defaults();
+        List<Result> rs = search(query, count, opt);
+        String how = opt.describe();
+        String answered = engine();
+        String eng = answered + (how.isEmpty() ? "" : "; " + how);
+        if (rs.isEmpty()) return "No results for \"" + query + "\" (" + eng + ").";
+        StringBuilder sb = new StringBuilder("Results for \"" + query + "\" from " + eng + ":\n");
+        boolean tags = answered.startsWith("Brave + Google");
         for (int i = 0; i < rs.size(); i++) {
             Result r = rs.get(i);
-            sb.append(i + 1).append(". ").append(r.title).append("\n   ").append(r.url);
+            sb.append(i + 1).append(". ").append(r.title);
+            if (tags && !r.source.isEmpty()) sb.append(" [").append(r.source).append(']');
+            if (!r.image.isEmpty()) sb.append("\n   Image: ").append(r.image).append("\n   Page: ").append(r.url);
+            else sb.append("\n   ").append(r.url);
             if (!r.snippet.isEmpty()) sb.append("\n   ").append(Ui.clip(r.snippet, 300).replace("\n[truncated]", "…"));
             sb.append('\n');
         }
-        sb.append("Use read_page on a result for details. Cite the links you used.");
+        sb.append(opt.images ? "Share an image link to show it in chat. Cite the pages you used."
+                : "Use read_page on a result for details. Cite the links you used.");
         return sb.toString();
     }
 

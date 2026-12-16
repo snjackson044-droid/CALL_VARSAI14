@@ -1,5 +1,9 @@
 {
   "versions": [
+    {"version": "4.4.24", "date": "2026-12-16", "changes": [
+      "With both a Brave and a Google search key in Settings > Web, every web search now asks Brave and Google at the same time and combines the results, with results both found listed first. If one doesn't answer, the other is used, and DuckDuckGo if neither does",
+      "Searches can now stick to recent pages (past day, week, month or year), one website, pictures, or newest first, and use another country or language. CallVars picks these on its own, like recent pages for news"
+    ]},
     {"version": "4.4.23", "date": "2026-12-16", "changes": [
       "Chat email works with the accounts in Settings > Email accounts, including Gmail signed in with Google (no password)."
     ]},

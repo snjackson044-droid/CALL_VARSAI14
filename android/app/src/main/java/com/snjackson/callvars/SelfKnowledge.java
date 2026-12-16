@@ -203,6 +203,13 @@ final class SelfKnowledge {
         s.add("Answer my chats (4.4.14): " + (ChatReply.disclosed(c) && ChatReply.accessGranted(c) && ChatReply.masterOn(c)
                 ? (ChatReply.paused(c) ? "paused" : "on") : "off") + " (you answer his WhatsApp, Telegram, Slack, TextNow, MeetMe and "
                 + "Zoom chats through their notifications; he sets it up in Settings > Answer my chats and pauses it in History)");
+        // 4.4.24: which search engines the saved keys give (never the keys themselves).
+        WebTools wt = new WebTools(prefs);
+        s.add("Web search: " + wt.configured() + (wt.braveSet() && wt.googleSet()
+                ? ": every web_search asks Brave and Google at once and combines the results (one fails, the other is used; both fail, DuckDuckGo)"
+                : wt.braveSet() || wt.googleSet() ? " (add the other key in Settings > Web to combine Brave and Google)"
+                : " (no key needed; a Brave and/or Google search key in Settings > Web makes it steadier, both combine them)")
+                + ". web_search options: freshness day/week/month/year, site, type images, sort date, country, language");
         s.add("Calendar: reads and adds events on the phone's calendars (needs the calendar permission)");
         boolean openai = !prefs.getString("provider", "").equals(Provider.GEMINI) || !Secrets.get(c, Secrets.OPENAI_KEY).trim().isEmpty();
         s.add("AI service: " + (prefs.getString("provider", Provider.OPENAI).equals(Provider.GEMINI) ? "Gemini" : "OpenAI-compatible")
@@ -220,7 +227,9 @@ final class SelfKnowledge {
                 + (prefs.getBoolean("auto_github", false) ? 8 : 0)
                 + (prefs.getBoolean("auto_email", false) ? 16 : 0)
                 + (prefs.getBoolean("auto_calendar", false) ? 32 : 0)
-                + prefs.getString("provider", "").hashCode() * 64;
+                + prefs.getString("provider", "").hashCode() * 64
+                + (prefs.getString("brave_key", "").trim().isEmpty() ? 0 : 128)
+                + (prefs.getString("google_cse_key", "").trim().isEmpty() || prefs.getString("google_cse_cx", "").trim().isEmpty() ? 0 : 256);
     }
 
     /** The capability list, generated from the registered tools and live setup state (cached for a minute or until it changes). */

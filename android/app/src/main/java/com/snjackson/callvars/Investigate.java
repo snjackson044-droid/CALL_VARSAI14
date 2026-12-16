@@ -265,11 +265,14 @@ final class Investigate {
         List<String> readList = new ArrayList<>();
         int qi = 0;
         StringBuilder searchErrors = new StringBuilder();
+        Set<String> engines = new LinkedHashSet<>();
         for (String query : queries) {
             if (qi++ >= 6) break;
             host.status("Investigating: searching " + qi + "/" + Math.min(6, queries.size()));
             try {
-                for (WebTools.Result r : web.search(query, 6)) {
+                List<WebTools.Result> found = web.search(query, 6);
+                engines.add(web.engine());   // 4.4.24: e.g. "Brave + Google" or "Brave (Google failed: ...)"
+                for (WebTools.Result r : found) {
                     if (r.url == null || r.url.isEmpty()) continue;
                     String prev = evidence.get(r.url);
                     String line = "SEARCH RESULT for [" + query + "]: " + r.title + " — " + r.snippet;
@@ -332,7 +335,7 @@ final class Investigate {
         JSONObject cf = new JSONObject();
         String when = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(new Date());
         cf.put("subject", subject).put("kind", kind).put("purpose", purpose).put("notes", notes).put("created", when)
-                .put("search_engine", web.engine()).put("report", report).put("facts", facts.toString())
+                .put("search_engine", engines.isEmpty() ? web.engine() : String.join("; ", engines)).put("report", report).put("facts", facts.toString())
                 .put("dropped_unsourced_findings", dropped);
         JSONArray srcs = new JSONArray();
         for (String s : evidence.keySet()) srcs.put(s);
