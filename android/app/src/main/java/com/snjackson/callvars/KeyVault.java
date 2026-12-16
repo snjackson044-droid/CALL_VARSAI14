@@ -593,6 +593,7 @@ final class KeyVault {
             {"GEMINI_API_KEY", "s:gemini_key"}, {"GEMINI_KEY", "s:gemini_key"}, {"GOOGLE_AI_KEY", "s:gemini_key"}, {"GEMINI", "s:gemini_key"},
             {"GITHUB_TOKEN", "s:github_token"}, {"GH_TOKEN", "s:github_token"}, {"GITHUB", "s:github_token"},
             {"BRAVE_API_KEY", "brave_key"}, {"BRAVE_KEY", "brave_key"},
+            {"SIMLI_API_KEY", "simli_key"}, {"SIMLI_KEY", "simli_key"}, {"SIMLI_FACE_ID", "simli_face_id"},
             {"GOOGLE_CSE_KEY", "google_cse_key"}, {"GOOGLE_SEARCH_KEY", "google_cse_key"},
             {"GOOGLE_CSE_CX", "google_cse_cx"}, {"GOOGLE_CSE_ID", "google_cse_cx"},
             {"MAIL_USER", "mail_user"}, {"EMAIL", "mail_user"}, {"MAIL_PASS", "s:mail_pass"}, {"EMAIL_APP_PASSWORD", "s:mail_pass"},

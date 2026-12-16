@@ -1,5 +1,10 @@
 {
   "versions": [
+    {"version": "4.4.25", "date": "2026-12-16", "changes": [
+      "A realistic face: in Settings > Face pick Realistic (Simli) and paste a Simli API key, and his own voice drives a lifelike, lip-synced video face. His voice and brain don't change. Fred, one of Simli's preset men, is the default, or paste another face ID. Simli's free tier is 50 minutes a month, and the face only connects while you talk, on the Face screen or in hologram mode",
+      "With no key, or if Simli doesn't answer in time, you see the layered face as before, with a short note saying why",
+      "Hologram mode, in Settings > Face or the Holo button on the Face screen: a pure black screen with every button and caption hidden, his face centred at full brightness, and the screen kept on, for holographic displays where black shows as clear. A Mirror switch flips him left-right. Long-press or press Back to leave it. Works with the realistic and the layered face"
+    ]},
     {"version": "4.4.24", "date": "2026-12-16", "changes": [
       "With both a Brave and a Google search key in Settings > Web, every web search now asks Brave and Google at the same time and combines the results, with results both found listed first. If one doesn't answer, the other is used, and DuckDuckGo if neither does",
       "Searches can now stick to recent pages (past day, week, month or year), one website, pictures, or newest first, and use another country or language. CallVars picks these on its own, like recent pages for news"

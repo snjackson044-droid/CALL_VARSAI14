@@ -189,8 +189,11 @@ final class RealFace {
             bgShader = new LinearGradient(0, 0, 0, h, bgTop, bgBottom, Shader.TileMode.CLAMP);
             bgW = w; bgH = h;
         }
-        bgPaint.setShader(bgShader);
-        c.drawRect(0, 0, w, h, bgPaint);
+        if (FaceSettings.holoActive) c.drawColor(FaceMode.HOLO_BG);   // 4.4.25 hologram: pure black behind him
+        else {
+            bgPaint.setShader(bgShader);
+            c.drawRect(0, 0, w, h, bgPaint);
+        }
 
         float scale, ox, oy;
         if (w > h * 1.05f) {                       // wide frame (stream picture): fit the height, background at the sides

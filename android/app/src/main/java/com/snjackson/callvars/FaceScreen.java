@@ -38,6 +38,12 @@ final class FaceScreen {
     private final AvatarView bubble;
     private final TextView title, state, caption;
     private final Button callBtn;
+    private final LinearLayout topBar, bottomBar;
+    private final HoloMask mask;
+    private SimliFace simli;                       // 4.4.25
+    private android.view.ViewGroup simliHome;
+    private int simliHomeIndex;
+    private boolean holoShown;
     private final Handler main = new Handler(Looper.getMainLooper());
     private boolean open;
 
@@ -79,7 +85,14 @@ final class FaceScreen {
         big.setContentDescription("His animated face");
         layer.addView(big, new FrameLayout.LayoutParams(-1, -1));
 
+        // 4.4.25 hologram: an edge fade to pure black over the face (the Simli video sits between big and this)
+        mask = new HoloMask(a);
+        mask.setVisibility(View.GONE);
+        layer.addView(mask, new FrameLayout.LayoutParams(-1, -1));
+        layer.setOnLongClickListener(v -> { if (holoShown) { setHologram(false); return true; } return false; });
+
         LinearLayout top = new LinearLayout(a);
+        topBar = top;
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(Ui.dp(a, 18), Ui.dp(a, 14), Ui.dp(a, 14), Ui.dp(a, 24));
@@ -92,6 +105,11 @@ final class FaceScreen {
         names.addView(title);
         names.addView(state);
         top.addView(names, new LinearLayout.LayoutParams(0, -2, 1f));
+        Button holoBtn = Ui.pill(a, "Holo", 0x55FFFFFF, v -> setHologram(true));   // 4.4.25 quick toggle
+        holoBtn.setContentDescription("Hologram mode: black screen, face only. Long-press or Back to leave.");
+        top.addView(holoBtn, new LinearLayout.LayoutParams(-2, Ui.dp(a, 40)));
+        View gap0 = new View(a);
+        top.addView(gap0, new LinearLayout.LayoutParams(d8, 1));
         Button look = Ui.pill(a, "Look", 0x55FFFFFF, v -> nextLook());
         top.addView(look, new LinearLayout.LayoutParams(-2, Ui.dp(a, 40)));
         View gap = new View(a);
@@ -102,6 +120,7 @@ final class FaceScreen {
         layer.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
 
         LinearLayout bottom = new LinearLayout(a);
+        bottomBar = bottom;
         bottom.setOrientation(LinearLayout.VERTICAL);
         bottom.setGravity(Gravity.CENTER_HORIZONTAL);
         bottom.setPadding(Ui.dp(a, 16), Ui.dp(a, 40), Ui.dp(a, 16), Ui.dp(a, 22));
@@ -135,10 +154,14 @@ final class FaceScreen {
         int bv = showBubble ? View.VISIBLE : View.GONE;
         if (bubble.getVisibility() != bv) bubble.setVisibility(bv);
         if (!open) return;
+        if ((open && FaceSettings.holo) != holoShown) applyHologram();
+        if (holoShown) return;                   // nothing but the face
         title.setText(host.name());
         boolean call = host.inCall();
         int m = FaceBus.mood;
+        String simliLine = simli == null ? "" : simli.statusLine();
         state.setText(!FaceSettings.on ? "The face is off (Settings > Face & reactions)"
+                : !simliLine.isEmpty() ? simliLine
                 : !call ? "Tap Call to talk"
                 : m == FaceBus.SPEAKING ? "Speaking" : m == FaceBus.THINKING ? "Thinking\u2026"
                 : m == FaceBus.INTERRUPTED ? "Listening (you cut in)" : "Listening");
@@ -167,21 +190,105 @@ final class FaceScreen {
         open = true;
         layer.setVisibility(View.VISIBLE);
         layer.bringToFront();
+        if (simli != null) { simli.moveTo(layer, layer.indexOfChild(big) + 1, false); simli.setFaceScreenOpen(true); }
+        applyHologram();
         refresh();
     }
 
     void close() {
         open = false;
         layer.setVisibility(View.GONE);
+        applyHologram();
+        if (simli != null) { simli.setFaceScreenOpen(false); if (simliHome != null) simli.moveTo(simliHome, simliHomeIndex, true); }
         refresh();
     }
 
     boolean isOpen() { return open; }
 
-    /** Back closes the Face screen first. */
+    /** Back leaves hologram mode first, then closes the Face screen. */
     boolean onBack() {
         if (!open) return false;
+        if (holoShown) { setHologram(false); return true; }
         close();
         return true;
+    }
+
+    // ---------------------------------------------------------------- 4.4.25: Realistic (Simli) face and hologram mode
+
+    /** The Simli video view: lives on the main screen (home) at index, and moves onto the Face screen while it's open. */
+    void setSimli(SimliFace s, android.view.ViewGroup home, int index) {
+        simli = s;
+        simliHome = home;
+        simliHomeIndex = index;
+        s.moveTo(home, index, true);
+    }
+
+    /** Settings changed the hologram or mirror switch. */
+    static void hologramChanged() {
+        FaceScreen f = current.get();
+        if (f != null) f.main.post(f::applyHologram);
+    }
+
+    private void setHologram(boolean on) {
+        a.getSharedPreferences("callvars", Activity.MODE_PRIVATE).edit().putBoolean("face_holo", on).apply();
+        FaceSettings.holo = on;
+        if (on && !open) { open(); return; }
+        applyHologram();
+        refresh();
+    }
+
+    private boolean windowHolo;   // the window is in hologram state (full brightness, bars hidden)
+
+    private void applyHologram() {
+        boolean h = open && FaceSettings.holo;
+        holoShown = h;
+        FaceSettings.holoActive = h;
+        int ui = h ? View.GONE : View.VISIBLE;
+        topBar.setVisibility(ui);
+        bottomBar.setVisibility(ui);
+        mask.setVisibility(h ? View.VISIBLE : View.GONE);
+        layer.setBackgroundColor(h ? FaceMode.HOLO_BG : Color.BLACK);
+        big.setScaleX(FaceMode.mirrorScale(h, FaceSettings.holoMirror));
+        if (simli != null) simli.hologramChanged();
+        big.invalidate();
+        if (h == windowHolo) return;
+        windowHolo = h;
+        android.view.Window w = a.getWindow();
+        android.view.WindowManager.LayoutParams lp = w.getAttributes();
+        lp.screenBrightness = h ? 1f : android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+        w.setAttributes(lp);
+        // The main screen already keeps the screen on (MainActivity); hologram makes sure of it and never clears it.
+        if (h) w.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowInsetsController c = w.getInsetsController();
+            if (c != null) {
+                if (h) {
+                    c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    c.hide(android.view.WindowInsets.Type.systemBars());
+                } else c.show(android.view.WindowInsets.Type.systemBars());
+            }
+        } else {
+            w.getDecorView().setSystemUiVisibility(h ? View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE : 0);
+        }
+    }
+
+    /** Hologram: fades the edges of the picture to pure black (a soft oval around the face), so nothing but him shows. */
+    static final class HoloMask extends View {
+        private final android.graphics.Paint p = new android.graphics.Paint();
+        private int w, h;
+        HoloMask(android.content.Context c) { super(c); setClickable(false); setFocusable(false); }
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            int W = getWidth(), H = getHeight();
+            if (W <= 0 || H <= 0) return;
+            if (W != w || H != h) {
+                w = W; h = H;
+                float r = Math.max(W, H) * 0.62f;
+                p.setShader(new android.graphics.RadialGradient(W / 2f, H * 0.46f, r,
+                        new int[]{0x00000000, 0x00000000, 0xC0000000, 0xFF000000}, new float[]{0f, 0.48f, 0.78f, 1f},
+                        android.graphics.Shader.TileMode.CLAMP));
+            }
+            c.drawRect(0, 0, W, H, p);
+        }
     }
 }

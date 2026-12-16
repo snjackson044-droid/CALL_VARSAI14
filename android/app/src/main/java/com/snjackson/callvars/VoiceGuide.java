@@ -52,6 +52,15 @@ final class VoiceGuide {
 
     static String help(String topic) {
         String t = topic == null ? "" : topic.toLowerCase(Locale.ROOT);
+        // 4.4.25: the realistic Simli face and hologram mode.
+        if (t.contains("hologram") || t.contains("holo") || t.contains("simli") || t.contains("realistic face") || t.contains("mirror the face") || t.contains("flip the face"))
+            return "Face: Settings, Face. Realistic, Simli, turns my own voice into a lifelike, lip-synced video face; my voice and brain "
+                    + "stay the same. Paste a Simli API key from app.simli.com and pick Realistic, Simli. Fred is my default face, or "
+                    + "paste another face ID. The free tier is 50 minutes a month, and it only connects while we talk, on the Face screen "
+                    + "or in hologram mode. With no key or if Simli doesn't answer, you see my layered face with a short note. Hologram "
+                    + "mode, in the same place or the Holo button on the Face screen, makes the screen pure black with no buttons and just "
+                    + "my face, bright and centred, and keeps the screen on, for holographic displays where black is clear. Turn on Mirror "
+                    + "if your display flips the picture. Long-press or press Back to leave it.";
         // 4.4.17: agent levels and how he understands what you mean.
         if (t.contains("level") || t.contains("agent") || t.contains("understand") || t.contains("slang") || t.contains("gpt") || t.contains("brain") || t.contains("model"))
             return "Agent levels: Settings, Agent levels. I sort each thing you say into a level. Level 1, Quick: small talk and simple "

@@ -70,6 +70,7 @@ final class FaceBus {
         talking = false;
         textRunning = false;
         clearMouth();
+        SimliFace.skip();                                 // 4.4.25: the realistic face stops too
         mood = INTERRUPTED;
         moodAt = t;
     }
@@ -278,6 +279,7 @@ final class FaceBus {
             }
             writeEnd = start;
         }
+        SimliFace.pcm(b, len, rate);                      // 4.4.25: the realistic face gets the same voice
         textGo();
     }
 
@@ -296,6 +298,7 @@ final class FaceBus {
             }
             writeEnd = start;
         }
+        SimliFace.pcm(pcm, rate);                         // 4.4.25
         textGo();
     }
 
@@ -353,6 +356,9 @@ final class FaceBus {
             main.postDelayed(this, 40);
         }
     };
+
+    /** 4.4.25: his voice as an audio file that is starting to play now (sent to the realistic face). */
+    static void voiceFile(java.io.File f) { if (f != null && FaceSettings.faceMode == FaceMode.SIMLI) SimliFace.file(f.getAbsolutePath()); }
 
     /** Follows the loudness of a MediaPlayer that just started (needs the microphone permission; silently skipped otherwise). */
     static void watchPlayer(android.media.MediaPlayer mp) {

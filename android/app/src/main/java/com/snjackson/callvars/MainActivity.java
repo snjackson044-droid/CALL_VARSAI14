@@ -46,6 +46,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
     private FaceView photoFace;
     private FaceVideoView videoFace;
     private AvatarView mainFace;   // 4.4.21: the live animated face is the main full-screen face
+    private SimliFace simliFace;   // 4.4.25: the Realistic (Simli) face, over the layered face when it's live
     private boolean mainLive = true;
     private FaceScreen faceScreen;   // 4.4.18
     private boolean useVideo;
@@ -291,6 +292,9 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
             @Override public String caption() { return captionNow(); }
             @Override public String name() { return prefs.getString("name", AppVoice.DEFAULT_NAME); }
         });
+        // 4.4.25: the Realistic (Simli) face sits just above the layered main face; falls back to it with a short status line.
+        simliFace = new SimliFace(this, prefs, line -> status(line));
+        faceScreen.setSimli(simliFace, root, root.indexOfChild(mainFace) + 1);
 
         setContentView(Ui.safe(root));
 
@@ -1021,6 +1025,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
             prefs.edit().putBoolean("main_live", true).putBoolean("main_live_421", true).apply();
         mainLive = prefs.getBoolean("main_live", true);
         FaceScreen.mainIsLive = mainLive;
+        if (simliFace != null) simliFace.setHomeAllowed(mainLive);   // 4.4.25: not over their own photo/video
         if (mainLive) {
             useVideo = false;
             videoFace.setVisibility(View.GONE);
@@ -1037,6 +1042,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         File photo = clip("face.jpg");
         if (!useVideo && photo.exists()) photoFace.setPhoto(decode(photo.getPath()));
         else if (!useVideo) { mainLive = true; FaceScreen.mainIsLive = true; photoFace.setVisibility(View.GONE); mainFace.setVisibility(View.VISIBLE); }
+        if (simliFace != null) simliFace.setHomeAllowed(mainLive);
     }
 
     /** 4.4.21: picks the look of the live main face (same setting as Settings > Face & reactions). */
@@ -2033,6 +2039,7 @@ public class MainActivity extends Activity implements LiveConversation.Ui, LiveC
         features.onDestroy();
         live.shutdown();
         videoFace.release();
+        if (simliFace != null) simliFace.destroy();   // 4.4.25
         super.onDestroy();
     }
 

@@ -750,6 +750,7 @@ final class LiveConversation {
                         player = mp;
                         mp.start();
                         FaceBus.watchPlayer(mp);   // 4.4.18 lip-sync
+                    FaceBus.voiceFile(f);      // 4.4.25 realistic face
                         audioOut();
                         main.post(captionTick);
                     } catch (Exception e) {
@@ -1648,6 +1649,7 @@ final class LiveConversation {
                     player = mp;
                     mp.start();
                     FaceBus.watchPlayer(mp);   // 4.4.18 lip-sync
+                    FaceBus.voiceFile(f);      // 4.4.25 realistic face
                     audioOut();
                     main.removeCallbacks(captionTick);
                     main.post(captionTick);

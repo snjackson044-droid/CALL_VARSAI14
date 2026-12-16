@@ -76,9 +76,12 @@ final class AvatarFace {
             bg = new LinearGradient(0, 0, 0, h, BG[look][0], BG[look][1], Shader.TileMode.CLAMP);
             bgW = w; bgH = h; bgLook = look;
         }
-        p.setShader(bg);
-        c.drawRect(0, 0, w, h, p);
-        p.setShader(null);
+        if (FaceSettings.holoActive) c.drawColor(FaceMode.HOLO_BG);   // 4.4.25 hologram: pure black behind him
+        else {
+            p.setShader(bg);
+            c.drawRect(0, 0, w, h, p);
+            p.setShader(null);
+        }
 
         float s = Math.min(w, h * 0.82f);
         float cx = w / 2f, cy = h * 0.52f;

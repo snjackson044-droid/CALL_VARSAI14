@@ -210,6 +210,17 @@ final class SelfKnowledge {
                 : wt.braveSet() || wt.googleSet() ? " (add the other key in Settings > Web to combine Brave and Google)"
                 : " (no key needed; a Brave and/or Google search key in Settings > Web makes it steadier, both combine them)")
                 + ". web_search options: freshness day/week/month/year, site, type images, sort date, country, language");
+        // 4.4.25: the face mode and hologram (never the key itself).
+        boolean simliKey = FaceMode.keySet(prefs.getString("simli_key", ""));
+        int fm = FaceMode.clampMode(prefs.getInt("face_mode", FaceMode.LAYERED));
+        s.add("Face (4.4.25): mode " + FaceMode.NAMES[fm] + (fm == FaceMode.SIMLI ? (simliKey ? ", Simli key set, face "
+                + FaceMode.presetName(prefs.getString("simli_face_id", "")) : ", no Simli key yet so the layered face shows") : "")
+                + "; hologram mode " + (prefs.getBoolean("face_holo", false) ? "on" : "off")
+                + (prefs.getBoolean("face_holo_mirror", false) ? " (mirrored)" : "")
+                + ". Realistic (Simli) turns your own voice into a lip-synced video face (Settings > Face: Simli API key, Face ID, default "
+                + "preset Fred; free tier 50 min/month; connects only during a conversation, on the Face screen or in hologram, and falls "
+                + "back to the layered face on no key, error or timeout). Hologram mode: pure black screen, no buttons, face centred at full "
+                + "brightness, screen kept on, optional mirror; Holo button on the Face screen; long-press or Back leaves it");
         s.add("Calendar: reads and adds events on the phone's calendars (needs the calendar permission)");
         boolean openai = !prefs.getString("provider", "").equals(Provider.GEMINI) || !Secrets.get(c, Secrets.OPENAI_KEY).trim().isEmpty();
         s.add("AI service: " + (prefs.getString("provider", Provider.OPENAI).equals(Provider.GEMINI) ? "Gemini" : "OpenAI-compatible")
