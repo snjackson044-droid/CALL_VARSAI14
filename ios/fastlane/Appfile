@@ -1,0 +1,4 @@
+# Bundle id is fixed; team and Apple ID come from the environment (never committed).
+app_identifier("com.snjackson.callvars")
+team_id(ENV["DEVELOPMENT_TEAM"]) if ENV["DEVELOPMENT_TEAM"].to_s != ""
+apple_id(ENV["APPLE_ID"]) if ENV["APPLE_ID"].to_s != ""   # e.g. snjackson045@gmail.com, only needed for interactive lanes

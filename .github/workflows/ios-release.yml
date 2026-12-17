@@ -1,0 +1,89 @@
+name: iOS release (TestFlight / App Store)
+
+# Manual only. Needs a PAID Apple Developer Program membership and these repository secrets
+# (Settings > Secrets and variables > Actions). Nothing secret is committed.
+#   ASC_KEY_ID          App Store Connect API key id (Users and Access > Integrations > App Store Connect API)
+#   ASC_ISSUER_ID       Issuer id shown on that page
+#   ASC_KEY_P8          Contents of the AuthKey_XXXX.p8 file (paste the whole text, or base64 and set ASC_KEY_P8_BASE64=true)
+#   DEVELOPMENT_TEAM    10-character Apple Team ID
+# Optional, by signing mode:
+#   SIGNING_MODE        auto (default: Xcode cloud-managed signing with the API key) | match | manual
+#   MATCH_GIT_URL, MATCH_PASSWORD, MATCH_GIT_BASIC_AUTHORIZATION   (match)
+#   IOS_DIST_CERT_P12_BASE64, IOS_DIST_CERT_PASSWORD, IOS_PROFILE_BASE64   (manual)
+#   GOOGLE_IOS_CLIENT_ID  iOS OAuth client id for Gmail sign-in (not secret, but kept out of git)
+
+on:
+  workflow_dispatch:
+    inputs:
+      lane:
+        description: 'fastlane lane'
+        type: choice
+        options: [ beta, release, build ]
+        default: beta
+      submit_for_review:
+        description: 'release lane: submit for App Review after upload'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: ios
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+      DEVELOPMENT_TEAM: ${{ secrets.DEVELOPMENT_TEAM }}
+      SIGNING_MODE: ${{ secrets.SIGNING_MODE }}
+      MATCH_GIT_URL: ${{ secrets.MATCH_GIT_URL }}
+      MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+      MATCH_GIT_BASIC_AUTHORIZATION: ${{ secrets.MATCH_GIT_BASIC_AUTHORIZATION }}
+      IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+      IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+      IOS_PROFILE_BASE64: ${{ secrets.IOS_PROFILE_BASE64 }}
+      GOOGLE_IOS_CLIENT_ID: ${{ secrets.GOOGLE_IOS_CLIENT_ID }}
+      SUBMIT_FOR_REVIEW: ${{ inputs.submit_for_review }}
+      FASTLANE_SKIP_UPDATE_CHECK: "1"
+      FASTLANE_HIDE_CHANGELOG: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check required secrets
+        run: |
+          missing=""
+          for v in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 DEVELOPMENT_TEAM; do
+            if [ -z "${!v}" ]; then missing="$missing $v"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing. Enroll in the Apple Developer Program, create an App Store Connect API key, add the secrets, then run this workflow again. See ios/docs/DEPLOYMENT.md."
+            exit 1
+          fi
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+          bundler-cache: true
+          working-directory: ios
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: fastlane ${{ inputs.lane }}
+        run: bundle exec fastlane ios ${{ inputs.lane }}
+
+      - name: Upload IPA
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CallVars-ipa
+          path: |
+            ios/build/*.ipa
+            ios/build/*.dSYM.zip
+          if-no-files-found: ignore

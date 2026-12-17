@@ -1,0 +1,175 @@
+# CallVars iOS release lanes.
+#
+#   bundle exec fastlane ios test      # unit + UI tests on a simulator
+#   bundle exec fastlane ios build     # signed App Store IPA in ios/build/
+#   bundle exec fastlane ios beta      # build + upload to TestFlight
+#   bundle exec fastlane ios release   # build + upload to App Store Connect (SUBMIT_FOR_REVIEW=true to submit)
+#
+# Everything sensitive comes from the environment (GitHub Actions secrets or your shell), never from git:
+#   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (text of the .p8; or base64 with ASC_KEY_P8_BASE64=true)   App Store Connect API key
+#   DEVELOPMENT_TEAM                                                                                  Apple Team ID
+#   SIGNING_MODE = auto (default) | match | manual
+#     auto    Xcode automatic + cloud-managed signing, authenticated with the API key (-allowProvisioningUpdates).
+#             The key needs the Admin role (or App Manager with "Access to Certificates, Identifiers & Profiles").
+#     match   MATCH_GIT_URL, MATCH_PASSWORD (+ MATCH_GIT_BASIC_AUTHORIZATION for a private https repo)
+#     manual  IOS_DIST_CERT_P12_BASE64, IOS_DIST_CERT_PASSWORD, IOS_PROFILE_BASE64 (App Store profile for com.snjackson.callvars)
+#   GOOGLE_IOS_CLIENT_ID  optional: iOS OAuth client id for Gmail sign-in, written into Info.plist at build time
+#   BUILD_NUMBER          optional: overrides the automatic "latest TestFlight build + 1"
+
+require "base64"
+require "fileutils"
+
+default_platform(:ios)
+
+BUNDLE_ID = "com.snjackson.callvars"
+PROJECT = "CallVars.xcodeproj"
+SCHEME = "CallVars"
+OUTPUT_DIR = File.expand_path("../build", __dir__)
+
+def env?(name)
+  !ENV[name].to_s.strip.empty?
+end
+
+platform :ios do
+  before_all do
+    ENV["FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT"] ||= "120"
+  end
+
+  private_lane :generate_project do
+    sh("cd .. && xcodegen generate")
+    if env?("GOOGLE_IOS_CLIENT_ID")
+      client = ENV["GOOGLE_IOS_CLIENT_ID"].strip
+      reversed = client.split(".").reverse.join(".")
+      update_info_plist(
+        xcodeproj: PROJECT,
+        plist_path: "CallVars/Info.plist",
+        block: proc do |plist|
+          plist["GOOGLE_IOS_CLIENT_ID"] = client
+          types = plist["CFBundleURLTypes"] || []
+          types << { "CFBundleURLName" => "google-oauth", "CFBundleURLSchemes" => [reversed] }
+          plist["CFBundleURLTypes"] = types
+        end
+      )
+    end
+  end
+
+  private_lane :asc_key do
+    UI.user_error!("Set ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8 (App Store Connect API key). See ios/docs/DEPLOYMENT.md.") unless env?("ASC_KEY_ID") && env?("ASC_ISSUER_ID") && env?("ASC_KEY_P8")
+    app_store_connect_api_key(
+      key_id: ENV["ASC_KEY_ID"],
+      issuer_id: ENV["ASC_ISSUER_ID"],
+      key_content: ENV["ASC_KEY_P8"],
+      is_key_content_base64: ENV["ASC_KEY_P8_BASE64"].to_s == "true",
+      duration: 1200,
+      in_house: false
+    )
+  end
+
+  # Writes the API key to a temp .p8 so xcodebuild can use it for cloud-managed signing.
+  private_lane :xcodebuild_auth_args do
+    dir = File.expand_path("../build/asc", __dir__)
+    FileUtils.mkdir_p(dir)
+    path = File.join(dir, "AuthKey_#{ENV['ASC_KEY_ID']}.p8")
+    content = ENV["ASC_KEY_P8"].to_s
+    content = Base64.decode64(content) if ENV["ASC_KEY_P8_BASE64"].to_s == "true"
+    File.write(path, content)
+    File.chmod(0o600, path)
+    "-allowProvisioningUpdates -authenticationKeyPath '#{path}' -authenticationKeyID #{ENV['ASC_KEY_ID']} -authenticationKeyIssuerID #{ENV['ASC_ISSUER_ID']}"
+  end
+
+  private_lane :signing do
+    UI.user_error!("Set DEVELOPMENT_TEAM (your 10-character Apple Team ID).") unless env?("DEVELOPMENT_TEAM")
+    mode = (ENV["SIGNING_MODE"].to_s.strip.empty? ? "auto" : ENV["SIGNING_MODE"].strip)
+    case mode
+    when "match"
+      setup_ci if is_ci
+      match(type: "appstore", app_identifier: BUNDLE_ID, team_id: ENV["DEVELOPMENT_TEAM"], readonly: is_ci,
+            git_url: ENV["MATCH_GIT_URL"], git_basic_authorization: ENV["MATCH_GIT_BASIC_AUTHORIZATION"])
+      update_code_signing_settings(path: PROJECT, use_automatic_signing: false, team_id: ENV["DEVELOPMENT_TEAM"],
+                                   code_sign_identity: "Apple Distribution",
+                                   profile_name: ENV["sigh_#{BUNDLE_ID}_appstore_profile-name"], targets: [SCHEME])
+      { mode: mode, xcargs: "" }
+    when "manual"
+      setup_ci if is_ci
+      cert = File.expand_path("../build/dist.p12", __dir__)
+      prof = File.expand_path("../build/appstore.mobileprovision", __dir__)
+      FileUtils.mkdir_p(File.dirname(cert))
+      File.binwrite(cert, Base64.decode64(ENV["IOS_DIST_CERT_P12_BASE64"].to_s))
+      File.binwrite(prof, Base64.decode64(ENV["IOS_PROFILE_BASE64"].to_s))
+      import_certificate(certificate_path: cert, certificate_password: ENV["IOS_DIST_CERT_PASSWORD"].to_s,
+                         keychain_name: is_ci ? "fastlane_tmp_keychain" : "login.keychain", keychain_password: "")
+      install_provisioning_profile(path: prof)
+      update_code_signing_settings(path: PROJECT, use_automatic_signing: false, team_id: ENV["DEVELOPMENT_TEAM"],
+                                   code_sign_identity: "Apple Distribution",
+                                   profile_name: lane_context[SharedValues::SIGH_NAME] || "", targets: [SCHEME])
+      { mode: mode, xcargs: "" }
+    else
+      update_code_signing_settings(path: PROJECT, use_automatic_signing: true, team_id: ENV["DEVELOPMENT_TEAM"], targets: [SCHEME])
+      { mode: "auto", xcargs: xcodebuild_auth_args }
+    end
+  end
+
+  private_lane :bump_build_number do
+    number = if env?("BUILD_NUMBER")
+               ENV["BUILD_NUMBER"].to_i
+             else
+               begin
+                 latest_testflight_build_number(app_identifier: BUNDLE_ID, version: get_version_number(xcodeproj: PROJECT, target: SCHEME)) + 1
+               rescue StandardError => e
+                 UI.important("No TestFlight build found yet (#{e.message.lines.first&.strip}); starting at 1")
+                 1
+               end
+             end
+    increment_build_number(xcodeproj: PROJECT, build_number: number.to_s)
+    number
+  end
+
+  desc "Unit + UI tests on a simulator (no signing)"
+  lane :test do
+    generate_project
+    run_tests(project: PROJECT, scheme: SCHEME, xcargs: "CODE_SIGNING_ALLOWED=NO", result_bundle: true, output_directory: OUTPUT_DIR)
+  end
+
+  desc "Signed App Store IPA in ios/build/"
+  lane :build do
+    generate_project
+    asc_key
+    sign = signing
+    number = bump_build_number
+    build_app(
+      project: PROJECT,
+      scheme: SCHEME,
+      configuration: "Release",
+      export_method: "app-store",
+      output_directory: OUTPUT_DIR,
+      output_name: "CallVars-#{get_version_number(xcodeproj: PROJECT, target: SCHEME)}-#{number}.ipa",
+      include_symbols: true,
+      xcargs: sign[:xcargs],
+      export_xcargs: sign[:xcargs],
+      export_options: { signingStyle: sign[:mode] == "auto" ? "automatic" : "manual", teamID: ENV["DEVELOPMENT_TEAM"] }
+    )
+  end
+
+  desc "Build and upload to TestFlight"
+  lane :beta do
+    build
+    upload_to_testflight(
+      skip_waiting_for_build_processing: true,
+      changelog: "CallVars for iPhone #{get_version_number(xcodeproj: PROJECT, target: SCHEME)} — see What's new in the app."
+    )
+  end
+
+  desc "Build and upload to App Store Connect (SUBMIT_FOR_REVIEW=true submits it)"
+  lane :release do
+    build
+    upload_to_app_store(
+      force: true,
+      skip_metadata: true,
+      skip_screenshots: true,
+      submit_for_review: ENV["SUBMIT_FOR_REVIEW"].to_s == "true",
+      automatic_release: false,
+      precheck_include_in_app_purchases: false,
+      submission_information: { add_id_info_uses_idfa: false, export_compliance_uses_encryption: false }
+    )
+  end
+end
