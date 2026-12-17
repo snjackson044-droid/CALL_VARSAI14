@@ -1,0 +1,30 @@
+# Generated
+CallVars.xcodeproj/
+CallVars/Info.plist
+*.xcworkspace/
+DerivedData/
+build/
+.build/
+.swiftpm/
+*.xcresult
+Package.resolved
+
+# fastlane outputs
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots/
+fastlane/test_output/
+fastlane/README.md
+*.ipa
+*.dSYM.zip
+
+# Never commit signing material or keys
+*.p8
+*.p12
+*.cer
+*.mobileprovision
+*.provisionprofile
+*.cvkeys
+.env
+.env.*
+AuthKey_*
