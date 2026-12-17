@@ -42,7 +42,7 @@ final class WorldScreen {
     private final Activity a;
     private final WorldHub hub;
     private Dialog dlg;
-    private TextView statusLine, reasonLine, providerLine, seenLine;
+    private TextView statusLine, reasonLine, providerLine, seenLine, costLine;
     private ImageView frameView;
     private FrameLayout stage;
     private PathLayer pathLayer;
@@ -93,6 +93,10 @@ final class WorldScreen {
         statusLine = small(0xFFE5E7EB);
         statusLine.setPadding(dp(12), 0, dp(12), dp(4));
         page.addView(statusLine);
+        costLine = small(0xFFFDE68A);
+        costLine.setPadding(dp(12), 0, dp(12), dp(4));
+        costLine.setVisibility(View.GONE);
+        page.addView(costLine);
 
         // The world (16:9) with the touch layer.
         stage = new FrameLayout(a);
@@ -325,6 +329,15 @@ final class WorldScreen {
 
     void status(String s) { main.post(() -> { if (statusLine != null) statusLine.setText(s); }); }
 
+    /** 4.4.29: the paid session's running time and cost; hidden when empty. */
+    void cost(String s) {
+        main.post(() -> {
+            if (costLine == null) return;
+            costLine.setText(s == null ? "" : "\uD83D\uDCB2 " + s);
+            costLine.setVisibility(s == null || s.isEmpty() ? View.GONE : View.VISIBLE);
+        });
+    }
+
     void seen(String s) { main.post(() -> { if (seenLine != null) seenLine.setText(s == null || s.isEmpty() ? "" : "CallVars sees: " + s); }); }
 
     void imagePicked(boolean picked) { main.post(() -> { if (imageBtn != null) imageBtn.setText(picked ? "Picture \u2713" : "Pick picture"); }); }
@@ -347,8 +360,9 @@ final class WorldScreen {
         main.post(() -> {
             if (dlg == null) return;
             WorldAccess acc = hub.access();
-            providerLine.setText(acc.ready ? (WorldAccess.SEED.equals(acc.provider) ? "Seed-World 1.0" : "Preview (offline)") : "Seed-World (no access yet)");
-            if (!acc.ready) statusLine.setText(WorldAccess.WAITING);
+            providerLine.setText(acc.ready ? (WorldAccess.FAL.equals(acc.provider) ? "Abot World (fal)" : WorldAccess.SEED.equals(acc.provider) ? "Seed-World 1.0" : "Preview (offline)")
+                    : WorldAccess.FAL.equals(acc.choice) ? "Abot World (no fal key yet)" : "Seed-World (no access yet)");
+            if (!acc.ready) statusLine.setText(acc.status);
             else if (!hub.running() && !hub.creating()) statusLine.setText(acc.status + ". Describe a world or pick a picture, then Create world.");
             String why = "";
             for (Map.Entry<String, List<View>> e : buttons.entrySet()) {

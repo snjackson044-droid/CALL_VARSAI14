@@ -116,8 +116,8 @@ final class WorldCommands {
     static boolean opensWorld(String heard) {
         String h = heard == null ? "" : heard.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9 -]", " ").replaceAll("\\s+", " ").trim();
         if (h.split(" ").length > 8) return false;
-        return h.matches("^(world mode|seed world|seed-world)$")
-                || h.matches(".*\\b(open|show|start|enter|launch|pull up|bring up|take me (in)?to)\\b.*\\b(world mode|the world screen|virtual world|seed-?world|your world)\\b.*");
+        return h.matches("^(world mode|seed world|seed-world|abot world|abot-world)$")
+                || h.matches(".*\\b(open|show|start|enter|launch|pull up|bring up|take me (in)?to)\\b.*\\b(world mode|the world screen|virtual world|seed-?world|abot-? ?world|your world)\\b.*");
     }
 
     private static int number(String w) {

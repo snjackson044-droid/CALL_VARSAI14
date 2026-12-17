@@ -48,8 +48,9 @@ import static com.snjackson.callvars.Tools.str;
  * context: a vision model looks at the current frame (world_see, "What do you see?"), the Preview also describes its own
  * scene in words, and the world's recent events and sounds are added to his instructions every turn while it runs.
  *
- * Settings > World: provider Auto (default: Preview until a Seed-World key is saved, then Seed-World) / Preview /
- * Seed-World, the Ark API key (encrypted store), base URL, model id and Web SDK URL.
+ * Settings > World: provider Auto (default: Abot World (fal) when a fal key is found, else Seed-World when its key is
+ * saved, else Preview) / Preview / Seed-World / Abot World (fal), the fal key and the paid-session cap (4.4.29), the Ark
+ * API key (encrypted store), base URL, model id and Web SDK URL.
  */
 final class WorldHub implements WorldProvider.Sink {
     static final String PREF_PROVIDER = "world_provider";
@@ -60,6 +61,10 @@ final class WorldHub implements WorldProvider.Sink {
     private final SharedPreferences prefs;
     private final PreviewWorldProvider preview = new PreviewWorldProvider();
     private final SeedWorldProvider seed;
+    private final FalWorldProvider fal;
+    private volatile boolean falKeyCached;
+    private volatile long falKeyCheckedAt;
+    private volatile String costLine = "";
     final WorldScreen screen;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> new Thread(r, "World"));
 
@@ -76,6 +81,7 @@ final class WorldHub implements WorldProvider.Sink {
         this.host = host;
         this.prefs = host.prefs();
         this.seed = new SeedWorldProvider(a, prefs);
+        this.fal = new FalWorldProvider(a, prefs);
         this.screen = new WorldScreen(a, this);
         firstPerson = prefs.getBoolean("world_first_person", true);
         lastPrompt = prefs.getString("world_last_prompt", "");
@@ -84,14 +90,36 @@ final class WorldHub implements WorldProvider.Sink {
     // ---------- State ----------
 
     WorldAccess access() {
-        return WorldAccess.decide(prefs.getString(PREF_PROVIDER, WorldAccess.AUTO), SeedWorldProvider.keySet(a),
+        return WorldAccess.decide(prefs.getString(PREF_PROVIDER, WorldAccess.AUTO), falKeySet(), SeedWorldProvider.keySet(a),
                 prefs.getString(SeedWorldProvider.PREF_BASE, SeedWorldApi.DEFAULT_BASE_URL),
                 prefs.getString(SeedWorldProvider.PREF_MODEL, SeedWorldApi.DEFAULT_MODEL));
     }
 
     private WorldProvider providerFor(WorldAccess acc) {
         if (!acc.ready) return null;
+        if (WorldAccess.FAL.equals(acc.provider)) return fal;
         return WorldAccess.SEED.equals(acc.provider) ? seed : preview;
+    }
+
+    /** Whether a fal key is on the phone (looked up at most every 3 s: access() runs on every touch). */
+    private boolean falKeySet() {
+        long now = System.currentTimeMillis();
+        if (now - falKeyCheckedAt > 3000) {
+            falKeyCached = FalWorldProvider.keySet(a);
+            falKeyCheckedAt = now;
+        }
+        return falKeyCached;
+    }
+
+    private void falKeyChanged() { falKeyCheckedAt = 0; }
+
+    /** Approval text for a paid build: what it bills and, on fal, the cap. */
+    private String paidTerms(WorldAccess acc) {
+        if (WorldAccess.FAL.equals(acc.provider)) {
+            WorldCost c = new WorldCost(FalWorldApi.USD_PER_SECOND, FalWorldProvider.capMinutes(prefs));
+            return "Abot World on fal bills $0.00125 per second while the session is open (" + c.terms() + "). Leaving the world stops it.";
+        }
+        return "Seed-World bills each world build and each second of a live session (up to 60 s).";
     }
 
     boolean running() { WorldProvider p = current; return p != null && p.running(); }
@@ -128,9 +156,10 @@ final class WorldHub implements WorldProvider.Sink {
     void createFromScreen(String prompt) {
         WorldAccess acc = access();
         if (acc.paid()) {
-            new AlertDialog.Builder(a).setTitle("Build this world on Seed-World?")
-                    .setMessage("Seed-World bills each world build and each second of a live session (up to 60 s). Build it?")
-                    .setPositiveButton("Build", (d, w) -> createAsync(prompt, "button"))
+            boolean f = WorldAccess.FAL.equals(acc.provider);
+            new AlertDialog.Builder(a).setTitle(f ? "Start a paid Abot World session?" : "Build this world on Seed-World?")
+                    .setMessage(paidTerms(acc) + (f ? " Start it?" : " Build it?"))
+                    .setPositiveButton(f ? "Start" : "Build", (d, w) -> createAsync(prompt, "button"))
                     .setNegativeButton("Cancel", null).show();
         } else createAsync(prompt, "button");
     }
@@ -151,7 +180,7 @@ final class WorldHub implements WorldProvider.Sink {
         String pr = prompt == null ? "" : prompt.trim();
         if (pr.isEmpty() && pickedImage == null) {
             if (!lastPrompt.isEmpty()) pr = lastPrompt;
-            else return "Describe the world or pick a picture first";
+            else if (p != fal) return "Describe the world or pick a picture first";   // Abot World has a default world
         }
         WorldProvider old = current;
         if (old != null) old.exit();
@@ -237,13 +266,17 @@ final class WorldHub implements WorldProvider.Sink {
         WorldProvider p = current;
         if (p != null && p.running()) worker.execute(() -> p.setFirstPerson(fp));
         screen.refresh();
-        return fp ? "First person" : "Third person" + (p != null && p.running() && p.paid() ? " (Seed-World asked to switch; new worlds start that way)" : "");
+        return fp ? "First person" : "Third person" + (p != null && p.running() && p.paid() ? " (" + p.label() + " asked to switch; new worlds start that way)" : "");
     }
 
     void resetFromScreen() {
         if (current != null && current.paid()) {
+            String msg = current == fal
+                    ? (current.running() ? "Restarts the world inside this Abot World session (the session keeps billing $0.075/min until you leave)."
+                    : "The session ended, so this starts a new paid Abot World session (" + new WorldCost(FalWorldApi.USD_PER_SECOND, FalWorldProvider.capMinutes(prefs)).terms() + ").")
+                    : "On Seed-World this starts a new live session on the same world, which is billed again.";
             new AlertDialog.Builder(a).setTitle("Reset the world?")
-                    .setMessage("On Seed-World this starts a new live session on the same world, which is billed again.")
+                    .setMessage(msg)
                     .setPositiveButton("Reset", (d, w) -> worker.execute(() -> toast(reset("button"))))
                     .setNegativeButton("Cancel", null).show();
         } else worker.execute(() -> toast(reset("button")));
@@ -423,6 +456,11 @@ final class WorldHub implements WorldProvider.Sink {
         }
     }
 
+    @Override public void cost(String line) {
+        costLine = line == null ? "" : line;
+        screen.cost(costLine);
+    }
+
     @Override public void closed(String reason) {
         screen.status(reason);
         screen.attachProviderView(current == null ? null : current.view(a));
@@ -442,15 +480,15 @@ final class WorldHub implements WorldProvider.Sink {
 
     void schema(JSONArray t) throws Exception {
         t.put(fn("world_open", "Open the World screen (World mode): you, CallVars, inside an interactive AI-generated world. With a "
-                        + "prompt it also builds that world. On Seed-World (paid) building needs the user's yes first: confirmed=true.",
+                        + "prompt it also builds that world. On a paid provider (Abot World on fal, Seed-World) building needs the user's yes first: confirmed=true.",
                 props("prompt", str("What the world should be, optional (space, things in it, light, view)"),
                         "perspective", str("first or third person, optional"),
-                        "confirmed", bool("True only after the user said yes (Seed-World builds are billed)")), (String[]) null));
+                        "confirmed", bool("True only after the user said yes (paid worlds are billed)")), (String[]) null));
         t.put(fn("world_create", "Build a new world from a description (and the picture the user picked on the World screen, if any) "
-                        + "and step into it. Preview (offline) is free; Seed-World bills each build, so ask first and pass confirmed=true.",
+                        + "and step into it. Preview (offline) is free; Abot World (fal, ~$0.075/min, capped) and Seed-World are billed, so ask first and pass confirmed=true.",
                 props("prompt", str("The world: space, main things, light, view. Clear visible details, one scene"),
                         "perspective", str("first (default) or third person"),
-                        "confirmed", bool("True only after the user said yes (needed on Seed-World)")), "prompt"));
+                        "confirmed", bool("True only after the user said yes (needed on paid providers)")), "prompt"));
         t.put(fn("world_move", "Walk in the world (like holding W/A/S/D).",
                 props("direction", str("forward, back, left or right"), "steps", num("1 to 20, default 2"),
                         "look_after", bool("True to look at the new view and describe it")), "direction"));
@@ -459,7 +497,8 @@ final class WorldHub implements WorldProvider.Sink {
                         "tilt_degrees", num("Degrees to look up; negative looks down (-60..60)"),
                         "look_after", bool("True to look at the new view and describe it")), (String[]) null));
         t.put(fn("world_change", "Change the world with an instruction, one change at a time (\"make it night\", \"make it rain\", "
-                        + "\"add a red ball\", \"the dog runs to the left\"), or pick one of Seed-World's suggestions by id.",
+                        + "\"add a red ball\", \"the dog runs to the left\"), or pick one of Seed-World's suggestions by id. On Abot World, "
+                        + "\"preset NAME\" switches to one of its built-in worlds.",
                 props("instruction", str("One change, in plain words"), "suggestion_id", str("A Seed-World suggestion id, instead of an instruction")),
                 (String[]) null));
         t.put(fn("world_guide", "Guide an object or character along a path (like dragging it on screen). Give a named path or points.",
@@ -469,9 +508,9 @@ final class WorldHub implements WorldProvider.Sink {
         t.put(fn("world_see", "Look at what you see in the world right now (the current frame) and describe it or answer a question.",
                 props("question", str("What to look for, optional")), (String[]) null));
         t.put(fn("world_control", "World session control: status, snapshot (save the picture), first_person, third_person, reset "
-                        + "(back to the start; on Seed-World a new billed session, so confirmed=true after the user's yes) or exit.",
+                        + "(back to the start; on a paid provider confirmed=true after the user's yes) or exit. status also gives the running cost.",
                 props("action", str("status, snapshot, first_person, third_person, reset or exit"),
-                        "confirmed", bool("True only after the user said yes (reset on Seed-World)")), "action"));
+                        "confirmed", bool("True only after the user said yes (reset on a paid provider)")), "action"));
     }
 
     /** Runs one of the world tools; null when the name isn't ours. Called on the AI's thread. */
@@ -483,7 +522,7 @@ final class WorldHub implements WorldProvider.Sink {
                 open();
                 String pr = args.optString("prompt", "").trim();
                 if (pr.isEmpty()) return acc.ready ? "Opened the World screen (" + acc.status + "). Ask what world to build, or build one with world_create."
-                        : "Opened the World screen, but: " + WorldAccess.WAITING + ". " + acc.reason + ".";
+                        : "Opened the World screen, but: " + acc.status + ". " + acc.reason + ".";
                 return createTool(pr, args.optString("perspective", ""), args.optBoolean("confirmed", false), acc);
             }
             case "world_create":
@@ -520,7 +559,7 @@ final class WorldHub implements WorldProvider.Sink {
                     case "third_person": case "third": return perspective(false, "CallVars");
                     case "reset":
                         if (current != null && WorldCommands.needsApproval("reset", current.paid()) && !args.optBoolean("confirmed", false))
-                            return "Not reset yet: on Seed-World a reset starts a new billed session. Ask the user, then call again with confirmed=true.";
+                            return "Not reset yet: on " + current.label() + " a reset is billed (" + (current == fal ? "the session keeps billing, or a new paid session if it ended" : "a new billed session") + "). Ask the user, then call again with confirmed=true.";
                         return reset("CallVars");
                     case "exit": case "stop": case "close":
                         exitWorld("CallVars");
@@ -534,16 +573,20 @@ final class WorldHub implements WorldProvider.Sink {
     }
 
     private String createTool(String prompt, String perspective, boolean confirmed, WorldAccess acc) {
-        if (!acc.ready) return WorldAccess.WAITING + ". " + acc.reason + ". The World screen shows this too; the Preview works now if "
+        if (!acc.ready) return acc.status + ". " + acc.reason + ". The World screen shows this too; the Preview works now if "
                 + "they switch Settings > World to Auto or Preview.";
         if (WorldCommands.needsApproval("create", acc.paid()) && !confirmed)
-            return "Not built yet: Seed-World bills each world build and session time. Tell the user, and if they say yes call again with confirmed=true.";
+            return "Not built yet: " + paidTerms(acc) + " Tell the user, and if they say yes call again with confirmed=true.";
         String ps = perspective == null ? "" : perspective.toLowerCase(Locale.ROOT);
         if (ps.startsWith("third") || ps.startsWith("3")) { firstPerson = false; prefs.edit().putBoolean("world_first_person", false).apply(); }
         else if (ps.startsWith("first") || ps.startsWith("1")) { firstPerson = true; prefs.edit().putBoolean("world_first_person", true).apply(); }
         screen.refresh();
         if (acc.paid()) {
             createAsync(prompt, "CallVars");
+            if (WorldAccess.FAL.equals(acc.provider))
+                return "Abot World is starting on fal now (it can take a little while to get a runner; the World screen shows progress "
+                        + "and the running cost). Tell the user, then use world_control status or world_see once it's ready. The session "
+                        + "stops by itself at the cap in Settings > World.";
             return "Seed-World is building the world now (usually a short wait; the World screen shows progress). Tell the user, "
                     + "then use world_control status or world_see once it's ready. Sessions last up to 60 seconds.";
         }
@@ -564,13 +607,14 @@ final class WorldHub implements WorldProvider.Sink {
         WorldAccess acc = access();
         WorldProvider p = current;
         StringBuilder sb = new StringBuilder();
-        sb.append(acc.ready ? acc.status : WorldAccess.WAITING + ": " + acc.reason).append('.');
+        sb.append(acc.ready ? acc.status : acc.status + ": " + acc.reason).append('.');
         if (creating) sb.append(" Building a world now.");
         if (p != null && p.running()) {
             sb.append(" Running: ").append(p.label()).append(", ").append(firstPerson ? "first" : "third").append(" person.");
             if (!p.describe().isEmpty()) sb.append(' ').append(p.describe());
         } else if (!creating) sb.append(" No world running.");
         if (!lastRecording.isEmpty()) sb.append(" Last recording: ").append(lastRecording);
+        if (!costLine.isEmpty() && p == fal) sb.append(" Cost: ").append(costLine).append('.');
         return sb.toString();
     }
 
@@ -579,8 +623,8 @@ final class WorldHub implements WorldProvider.Sink {
         WorldAccess acc = access();
         StringBuilder sb = new StringBuilder(" WORLD MODE: you can step inside an interactive AI-generated world (World screen, ⋯ menu > "
                 + "World). Tools world_open / world_create / world_move / world_look / world_change / world_guide / world_see / "
-                + "world_control. Provider: " + (acc.ready ? acc.status : WorldAccess.WAITING + " (" + acc.reason + ")") + ". "
-                + "On Seed-World, building a world or resetting it is billed: ask first, then confirmed=true. Moving, looking, "
+                + "world_control. Provider: " + (acc.ready ? acc.status : acc.status + " (" + acc.reason + ")") + ". "
+                + "On a paid provider (Abot World on fal: about $0.075 a minute, capped; Seed-World), building a world or resetting it is billed: ask first, then confirmed=true. Moving, looking, "
                 + "changing the scene and looking at it never need a yes. You are male (he/him) in the world too.");
         WorldProvider p = current;
         if (p != null && p.running()) {
@@ -606,7 +650,7 @@ final class WorldHub implements WorldProvider.Sink {
             open();
             WorldAccess acc = access();
             return acc.ready ? "Here's the World. Tell me what kind of world to build, or describe it on screen."
-                    : "Here's the World screen. " + WorldAccess.WAITING + ", so the buttons are off for now; the reason is on screen.";
+                    : "Here's the World screen. " + acc.status + ", so the buttons are off for now; the reason is on screen.";
         }
         if (!running() || !screen.showing()) return null;
         WorldCommands.Spoken s = WorldCommands.spoken(heard);
@@ -631,14 +675,18 @@ final class WorldHub implements WorldProvider.Sink {
     Runnable settingsSection(LinearLayout form) {
         Ui.header(form, "World (World mode)");
         Ui.note(form, "CallVars steps inside an interactive AI-generated world: walk, look around, change it with words, drag objects, "
-                + "and he can do all of it himself and tell you what he sees. Preview works now, offline and free. Seed-World 1.0 "
+                + "and he can do all of it himself and tell you what he sees. Preview works now, offline and free. Abot World (fal) is "
+                + "Alibaba's live world model on fal.ai: a real-time video world you walk and look around in. It uses your fal key "
+                + "(the same one, wherever you saved it in the app) and bills $0.00125 a second (about $0.075 a minute) while a "
+                + "session is open; he asks before starting one, the World screen shows the running cost, and it stops by itself "
+                + "at the cap below. Auto uses Abot World when a fal key is saved. Seed-World 1.0 "
                 + "(ByteDance Doubao world model on Volcano Engine Ark) is invite-only: once your account manager grants access, paste "
                 + "the Ark API key here and Auto switches to it. Seed-World bills each world build and each second of a session "
                 + "(up to 60 s), so he asks first. The key is stored encrypted on this phone and only used to call Ark; the live "
                 + "view gets a short-lived session token.");
         RadioGroup g = new RadioGroup(a);
-        String[][] opts = {{WorldAccess.AUTO, "Auto (Preview until a Seed-World key is saved)"}, {WorldAccess.PREVIEW, "Preview (offline)"},
-                {WorldAccess.SEED, "Seed-World only"}};
+        String[][] opts = {{WorldAccess.AUTO, "Auto (Abot World with a fal key, else Seed-World with its key, else Preview)"},
+                {WorldAccess.PREVIEW, "Preview (offline)"}, {WorldAccess.SEED, "Seed-World only"}, {WorldAccess.FAL, "Abot World (fal) only"}};
         String cur = WorldAccess.normChoice(prefs.getString(PREF_PROVIDER, WorldAccess.AUTO));
         for (int i = 0; i < opts.length; i++) {
             RadioButton rb = new RadioButton(a);
@@ -648,16 +696,28 @@ final class WorldHub implements WorldProvider.Sink {
             if (opts[i][0].equals(cur)) rb.setChecked(true);
         }
         form.addView(g);
+        FalKey.Found fk = FalWorldProvider.found(a);
+        EditText falKey = Ui.field(form, "fal API key (Abot World)", fk == null ? "" : fk.value, true);
+        if (fk != null && !fk.inSlot) Ui.note(form, "Using the fal key already saved in the app (" + fk.where + "). Saving here keeps it encrypted as the fal key.");
+        EditText cap = Ui.field(form, "Abot World session cap (minutes, 1-30)", String.valueOf(FalWorldProvider.capMinutes(prefs)), false);
+        cap.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         EditText key = Ui.field(form, "Seed-World (Ark) API key", SecureStore.get(a).getString(SeedWorldProvider.KEY, ""), true);
         EditText base = Ui.field(form, "Seed-World base URL", prefs.getString(SeedWorldProvider.PREF_BASE, SeedWorldApi.DEFAULT_BASE_URL), false);
         EditText model = Ui.field(form, "Seed-World model id", prefs.getString(SeedWorldProvider.PREF_MODEL, SeedWorldApi.DEFAULT_MODEL), false);
         EditText sdk = Ui.field(form, "Seed-World Web SDK URL (ES module)", prefs.getString(SeedWorldProvider.PREF_SDK, SeedWorldApi.DEFAULT_SDK_URL), false);
         WorldAccess acc = access();
-        TextView st = Ui.note(form, "Now: " + (acc.ready ? acc.status : WorldAccess.WAITING + ". " + acc.reason));
+        TextView st = Ui.note(form, "Now: " + (acc.ready ? acc.status : acc.status + ". " + acc.reason));
         form.addView(Ui.buttonRow(a, Ui.pill(a, "\uD83C\uDF0D Open World", 0xFF34C759, v -> open())));
         return () -> {
             int id = g.getCheckedRadioButtonId();
-            String choice = id == 4801 ? WorldAccess.PREVIEW : id == 4802 ? WorldAccess.SEED : WorldAccess.AUTO;
+            String choice = id == 4801 ? WorldAccess.PREVIEW : id == 4802 ? WorldAccess.SEED : id == 4803 ? WorldAccess.FAL : WorldAccess.AUTO;
+            String fv = falKey.getText().toString().trim();
+            FalKey.Found was = FalWorldProvider.found(a);
+            // A new or edited key, or one found elsewhere in the app, is kept encrypted in the fal slot when this is saved.
+            if (!fv.isEmpty() && (was == null || !was.value.equals(fv) || !was.inSlot)) SecureStore.get(a).edit().putString(FalKey.SLOT, fv).apply();
+            else if (fv.isEmpty() && was != null && was.inSlot) SecureStore.get(a).edit().remove(FalKey.SLOT).apply();
+            falKeyChanged();
+            prefs.edit().putInt(FalWorldProvider.PREF_CAP, WorldCost.parseCap(cap.getText().toString())).apply();
             SecureStore.get(a).edit().putString(SeedWorldProvider.KEY, key.getText().toString().trim()).apply();
             String b = base.getText().toString().trim();
             String m = model.getText().toString().trim();
@@ -667,7 +727,7 @@ final class WorldHub implements WorldProvider.Sink {
                     .putString(SeedWorldProvider.PREF_MODEL, m.isEmpty() ? SeedWorldApi.DEFAULT_MODEL : m)
                     .putString(SeedWorldProvider.PREF_SDK, s.startsWith("https://") ? s : SeedWorldApi.DEFAULT_SDK_URL).apply();
             WorldAccess now = access();
-            st.setText("Now: " + (now.ready ? now.status : WorldAccess.WAITING + ". " + now.reason));
+            st.setText("Now: " + (now.ready ? now.status : now.status + ". " + now.reason));
             screen.refresh();
         };
     }
@@ -678,6 +738,7 @@ final class WorldHub implements WorldProvider.Sink {
         if (p != null) p.exit();
         preview.exit();
         seed.exit();
+        fal.release();
         WorldCommands.active = false;
         worker.shutdownNow();
     }

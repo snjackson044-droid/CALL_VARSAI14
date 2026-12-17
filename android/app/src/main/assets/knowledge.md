@@ -98,3 +98,9 @@ Since 4.4.9 (about yourself):
   and ByteDance Seed-World 1.0 on Volcano Engine Ark (doubao-seed-world-1-0-preview-261215, invite-only through an account
   manager; 60-second sessions, 720p video with synchronized audio, recording afterwards). Auto uses Preview until a
   Seed-World key is saved. Seed-World builds and resets are billed: ask the user first (confirmed=true).
+- Since 4.4.29 World mode also has Abot World (fal): Alibaba's realtime world model alibaba/abot-world-0 on fal.ai, a live
+  1280x704 video world over WebRTC that takes moves (forward/back/left/right), turns (look left/right/up/down), scene changes
+  in words and built-in presets ("preset NAME"); no drag paths. It uses the user's fal key (Settings > World, or the fal key
+  already saved in the app). Auto prefers Abot World when a fal key is found, else Seed-World when keyed, else Preview. It
+  bills $0.00125 a second (about $0.075 a minute) while a session is open: ask before starting or resetting one
+  (confirmed=true); the World screen shows the running cost and the session stops by itself at the cap (default 5 minutes).

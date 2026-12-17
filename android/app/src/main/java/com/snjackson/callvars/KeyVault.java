@@ -600,6 +600,7 @@ final class KeyVault {
             {"CALLVARS_EMAIL_APP_PASSWORD", "s:email_ar_pass"}, {"AUTOREPLY_APP_PASSWORD", "s:email_ar_pass"},
             {"REPLICATE_API_TOKEN", "s:replicate_token"}, {"REPLICATE_TOKEN", "s:replicate_token"},
             {"SEED_WORLD_API_KEY", "s:seed_world_key"}, {"SEEDWORLD_API_KEY", "s:seed_world_key"}, {"ARK_API_KEY", "s:seed_world_key"},   // 4.4.28
+            {"FAL_KEY", "s:fal_key"}, {"FAL_API_KEY", "s:fal_key"}, {"FAL_AI_KEY", "s:fal_key"}, {"FALAI_KEY", "s:fal_key"}, {"FAL_AI_API_KEY", "s:fal_key"},   // 4.4.29
             {"SEED_WORLD_BASE_URL", "seed_world_base_url"}, {"SEED_WORLD_MODEL", "seed_world_model"},
             {"HF_TOKEN", "s:hf_token"}, {"HUGGINGFACE_TOKEN", "s:hf_token"},
             {"YOUTUBE_API_KEY", "s:live_yt_key"}, {"YOUTUBE_DATA_API_KEY", "s:live_yt_key"},
@@ -619,7 +620,7 @@ final class KeyVault {
         String low = n.toLowerCase(Locale.ROOT);
         if (low.startsWith(INTERNAL) || low.isEmpty() || !low.matches("[a-z0-9_.]+")) return null;
         if (SecureStore.get(c).contains(low) || low.startsWith("live_") || low.startsWith("store_") || low.startsWith("cam_")
-                || low.startsWith("ssh_") || low.equals("replicate_token") || low.equals("seed_world_key") || low.equals("hf_token") || low.startsWith("wyze_"))
+                || low.startsWith("ssh_") || low.equals("replicate_token") || low.equals("seed_world_key") || low.equals("fal_key") || low.equals("hf_token") || low.startsWith("wyze_"))
             return new String[]{low, "s"};
         if (plain(c).contains(low) || isSecretName(low)) return new String[]{low, "p"};
         return null;

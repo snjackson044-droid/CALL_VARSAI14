@@ -7,7 +7,8 @@ import java.util.List;
 
 /**
  * 4.4.28 World mode: one interactive world backend. PreviewWorldProvider (offline, draws simple generated frames on the
- * phone) and SeedWorldProvider (ByteDance Seed-World 1.0 on Volcano Engine Ark) implement it, so the World screen, the
+ * phone), SeedWorldProvider (ByteDance Seed-World 1.0 on Volcano Engine Ark) and, since 4.4.29, FalWorldProvider (Alibaba's
+ * Abot World on fal, realtime WebRTC) implement it, so the World screen, the
  * buttons and CallVars' world tools work the same on both.
  *
  * start(), instruct() and reset() can block (network) and are called off the main thread; the rest return quickly.
@@ -22,6 +23,9 @@ interface WorldProvider {
         void event(String text);
         /** The world ended on its own (session time limit, error, closed by the service). */
         void closed(String reason);
+
+        /** 4.4.29: the paid session's running time and cost ("Abot World 1:23 · $0.10 · stops at 5:00"). */
+        default void cost(String line) { }
     }
 
     String id();

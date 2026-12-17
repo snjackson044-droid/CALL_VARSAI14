@@ -138,7 +138,8 @@ final class SeedWorldApi {
     /** Removes anything that looks like a key or bearer token from text bound for logs or the screen. */
     static String redact(String s) {
         if (s == null) return "";
-        return s.replaceAll("(?i)(bearer\\s+)[A-Za-z0-9._~+/=-]{8,}", "$1***")
+        return s.replaceAll("\\b[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}:[A-Za-z0-9]{8,}", "***")   // 4.4.29: fal keys
+                .replaceAll("(?i)(bearer\\s+)[A-Za-z0-9._~+/=-]{8,}", "$1***")
                 .replaceAll("(?i)(api[_-]?key[\"'=:\\s]+)[A-Za-z0-9._~+/=-]{8,}", "$1***")
                 .replaceAll("\\b[A-Za-z0-9]{8}-[A-Za-z0-9]{4}-[A-Za-z0-9]{4}-[A-Za-z0-9]{4}-[A-Za-z0-9]{12}\\b", "***");
     }

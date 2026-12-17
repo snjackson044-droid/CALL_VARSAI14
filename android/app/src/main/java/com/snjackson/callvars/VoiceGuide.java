@@ -53,15 +53,17 @@ final class VoiceGuide {
     static String help(String topic) {
         String t = topic == null ? "" : topic.toLowerCase(Locale.ROOT);
         // 4.4.28: World mode.
-        if (t.contains("world") || t.contains("seed"))
+        if (t.contains("world") || t.contains("seed") || t.contains("abot"))
             return "World mode: three dots, World mode, or just say open world mode. Describe a world, or pick a picture as its "
                     + "first frame, choose first or third person, and tap Create world. Hold the arrow pad to walk, drag on the picture "
                     + "to look around, type a change like make it night or add a red ball, or turn on Path and drag an object to where it "
                     + "should go. Reset goes back to the start, Snapshot saves the picture, and What do you see has me look and tell you. "
                     + "I can do all of it myself too: tell me walk forward, turn left, make it rain, or what do you see. Right now the "
-                    + "Preview world runs on this phone for free. ByteDance's Seed-World is invite-only: once you have access, paste the "
-                    + "Ark API key in Settings, World, and it switches on. Seed-World bills each world and each session of up to a "
-                    + "minute, so I ask before building one.";
+                    + "Preview world runs on this phone for free. With your fal key, Auto uses Abot World on fal, a live world you walk "
+                    + "and look around in. It costs about seven and a half cents a minute while it's open, so I ask before starting one, "
+                    + "the World screen shows the running cost, and it stops by itself at the cap in Settings, World, five minutes unless "
+                    + "you change it. ByteDance's Seed-World is invite-only: once you have access, paste the Ark API key in Settings, "
+                    + "World. Seed-World bills each world and each session of up to a minute, so I ask before building one too.";
         // 4.4.26: the Agent Browser.
         if (t.contains("agent browser") || t.contains("browser operator") || t.contains("website task") || t.contains("saved login")
                 || t.contains("operate") || t.contains("approval") || t.contains("coder") || (t.contains("browser") && t.contains("agent")))

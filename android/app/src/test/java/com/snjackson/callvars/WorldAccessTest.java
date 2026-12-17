@@ -47,4 +47,37 @@ public class WorldAccessTest {
         assertEquals(WorldAccess.SEED, WorldAccess.normChoice("seedworld"));
         assertEquals(WorldAccess.AUTO, WorldAccess.normChoice("whatever"));
     }
+
+    @Test public void autoPrefersAbotWorldThenSeedThenPreview() {
+        WorldAccess a = WorldAccess.decide("auto", true, true, BASE, MODEL);
+        assertEquals(WorldAccess.FAL, a.provider);
+        assertTrue(a.paid());
+        assertEquals("Abot World (fal)", a.providerName());
+        assertEquals(WorldAccess.SEED, WorldAccess.decide("auto", false, true, BASE, MODEL).provider);
+        assertEquals(WorldAccess.PREVIEW, WorldAccess.decide("auto", false, false, BASE, MODEL).provider);
+        assertEquals(WorldAccess.FAL, WorldAccess.decide(null, true, false, "", "").provider);
+        // The old 4-argument call is "no fal key".
+        assertEquals(WorldAccess.SEED, WorldAccess.decide("auto", true, BASE, MODEL).provider);
+        // Explicit picks still win.
+        assertEquals(WorldAccess.PREVIEW, WorldAccess.decide("preview", true, true, BASE, MODEL).provider);
+        assertEquals(WorldAccess.SEED, WorldAccess.decide("seed", true, true, BASE, MODEL).provider);
+    }
+
+    @Test public void abotOnlyWaitsForAFalKey() {
+        WorldAccess a = WorldAccess.decide("Abot World", false, true, BASE, MODEL);
+        assertEquals(WorldAccess.FAL, a.choice);
+        assertFalse(a.ready);
+        assertEquals(WorldAccess.WAITING_FAL, a.status);
+        assertTrue(a.reason.contains("fal API key"));
+        assertEquals(a.reason, a.disabledReason("create", false, false));
+        WorldAccess b = WorldAccess.decide("fal", true, false, "", "");
+        assertTrue(b.ready);
+        assertEquals("", b.disabledReason("move", true, false));
+        assertTrue(b.disabledReason("path", true, false).contains("no drag paths"));
+        assertEquals("", WorldAccess.decide("preview", false, false, "", "").disabledReason("path", true, false));
+        assertTrue(WorldCommands.needsApproval("create", b.paid()));
+        assertTrue(WorldCommands.needsApproval("reset", b.paid()));
+        assertFalse(WorldCommands.needsApproval("move", b.paid()));
+        assertTrue(WorldCommands.opensWorld("open abot world"));
+    }
 }

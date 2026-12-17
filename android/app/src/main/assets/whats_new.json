@@ -1,5 +1,10 @@
 {
   "versions": [
+    {"version": "4.4.29", "date": "2026-12-17", "changes": [
+      "World mode has a live world now: Abot World on fal.ai (Alibaba's real-time world model). It streams a live video world you walk and look around in, with the arrow pad, the turn and look buttons, dragging on the picture, or by telling CallVars \"walk forward\", \"turn left\" or \"make it night\". Describe the world or pick a picture to start from, or leave it empty for fal's own starting world",
+      "If your fal key is already saved in the app (for example from Paste / import keys), it's picked up automatically and kept encrypted; otherwise paste it once in Settings > World. With a fal key, Auto picks Abot World first, then Seed-World if you have that key, then the free Preview",
+      "Cost guard: Abot World bills $0.00125 a second (about $0.075 a minute) while a session is open. CallVars asks before starting or resetting one, the World screen shows the running time and cost, you get a warning 30 seconds before the cap, and the session stops by itself at the cap (5 minutes unless you change it in Settings > World, 1 to 30). Leaving the World screen stops it right away"
+    ]},
     {"version": "4.4.28", "date": "2026-12-16", "changes": [
       "World mode: CallVars can step inside an interactive AI-generated world. Open it from the \u22ef menu (World mode), Settings > World, or say \"open world mode\". Describe a world or pick a picture as its first frame, choose first or third person, and tap Create world",
       "Every control works: hold the arrow pad to walk, drag on the picture to look around, type a change (\"make it night\", \"add a red ball\", \"make it rain\"), turn on Path and drag an object to where it should go, Reset, Snapshot (saved to the workspace and Pictures/CallVars) and Exit",

@@ -1,0 +1,153 @@
+<!doctype html>
+<!-- 4.4.29 World mode: Abot World (fal alibaba/abot-world-0) for FalWorldProvider.
+     This page only does WebRTC: it builds the receive-only video offer with a "control" data channel, gathers ICE (no
+     trickle: one complete offer), and hands the SDP to Android. Android makes every fal call itself (ICE servers, session,
+     heartbeat) with the fal key, so the key never reaches this page. Android passes back the answer SDP and the control
+     messages it builds (window.cv* functions); results come back through the CallVarsFal bridge. Same steps as the
+     @fal-ai/client "fal/wma" extension that fal.realtime.open uses. -->
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}
+video{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#000}</style></head>
+<body><video id="v" autoplay playsinline muted></video>
+<script>
+const B = window.CallVarsFal;
+const video = document.getElementById('v');
+let pc = null, channel = null, pending = [], firstFrame = false, closed = false;
+const MAX_QUEUED = 64, ICE_TIMEOUT_MS = 12000, ICE_QUIET_MS = 1250;
+
+function ev(type, obj) { try { B.onEvent(type, JSON.stringify(obj || {})); } catch (e) {} }
+function err(code, message) { ev('error', { code: String(code || 'error'), message: String(message || '') }); }
+
+function candType(line) { const m = / typ (host|srflx|relay|prflx)/.exec(line || ''); return m ? (m[1] === 'prflx' ? 'srflx' : m[1]) : null; }
+
+// Non-trickle gathering: enough candidates (a relay when TURN was offered, else a server-reflexive one), then a quiet
+// period; or gathering complete; or a hard bound.
+function gather(pc, needRelay) {
+  return new Promise((resolve) => {
+    const counts = { host: 0, srflx: 0, relay: 0 };
+    let quiet = null, done = false;
+    const finish = (state) => { if (done) return; done = true; clearTimeout(hard); if (quiet) clearTimeout(quiet); resolve(Object.assign({ state }, counts)); };
+    const enough = () => needRelay ? counts.relay > 0 : counts.srflx > 0;
+    pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') finish('complete'); });
+    pc.addEventListener('icecandidate', (e) => {
+      const t = e.candidate ? candType(e.candidate.candidate) : null;
+      if (t) counts[t]++;
+      if (quiet) clearTimeout(quiet);
+      if (enough()) quiet = setTimeout(() => finish('sufficient'), ICE_QUIET_MS);
+    });
+    const hard = setTimeout(() => finish('timeout'), ICE_TIMEOUT_MS);
+  });
+}
+
+function hasTurn(servers) {
+  return (servers || []).some((s) => [].concat(s.urls || s.url || []).some((u) => /^turns?:/i.test(String(u))));
+}
+
+function deliver(raw) {
+  if (typeof raw !== 'string') return;
+  try { const m = JSON.parse(raw); if (m && m.type === 'wma.network-info.response') return; } catch (e) {}
+  try { B.onData(raw); } catch (e) {}
+}
+
+// Step 1 (Android -> page): build the offer with these ICE servers; the page answers with onOffer(sdp, type).
+window.cvOffer = async (iceJson) => {
+  try {
+    if (typeof RTCPeerConnection === 'undefined') { err('unsupported', 'This phone\'s WebView has no WebRTC. Update Android System WebView.'); return; }
+    const iceServers = JSON.parse(iceJson || '[]');
+    closed = false; firstFrame = false; pending = [];
+    armFrames();
+    pc = new RTCPeerConnection({ iceServers });
+    pc.addTransceiver('video', { direction: 'recvonly' });
+    channel = pc.createDataChannel('control');
+    channel.onopen = () => {
+      const q = pending.splice(0);
+      for (const p of q) { try { channel.send(p); } catch (e) { break; } }
+      ev('channel_open', {});
+    };
+    channel.onmessage = (e) => {
+      const d = e.data;
+      if (typeof d === 'string') deliver(d);
+      else if (d instanceof ArrayBuffer || ArrayBuffer.isView(d)) deliver(new TextDecoder().decode(d instanceof ArrayBuffer ? new Uint8Array(d) : d));
+      else if (d && typeof d.text === 'function') d.text().then(deliver, () => {});
+    };
+    const died = () => { if (!closed) ev('channel_closed', {}); };
+    channel.onclose = died;
+    channel.onerror = died;
+    pc.ontrack = (e) => {
+      const s = e.streams && e.streams.length ? e.streams[0] : new MediaStream([e.track]);
+      if (video.srcObject !== s) video.srcObject = s;
+      video.play().catch(() => {});
+      ev('track', { kind: e.track.kind });
+    };
+    pc.onconnectionstatechange = () => {
+      ev('pc_state', { state: pc.connectionState });
+      if (pc.connectionState === 'failed') err('ice', 'Couldn\'t reach Abot World over the network (WebRTC failed). Try Wi-Fi or another network.');
+    };
+    const offer = await pc.createOffer();
+    const gathering = gather(pc, hasTurn(iceServers));
+    await pc.setLocalDescription(offer);
+    const g = await gathering;
+    if (closed) return;
+    const d = pc.localDescription;
+    if (!d || !d.sdp) { err('offer', 'Couldn\'t create the WebRTC offer'); return; }
+    ev('ice_gathered', { state: g.state, host: g.host, srflx: g.srflx, relay: g.relay });
+    B.onOffer(d.sdp, d.type);
+  } catch (e) { err('offer', (e && e.message) || String(e)); }
+};
+
+// Step 2 (Android -> page): fal's answer.
+window.cvAnswer = async (sdp, type) => {
+  try {
+    if (!pc || closed) return;
+    await pc.setRemoteDescription({ sdp, type: type || 'answer' });
+    ev('answered', {});
+  } catch (e) { err('answer', (e && e.message) || String(e)); }
+};
+
+// The first real frame = the world is ready for controls.
+const mark = () => { if (!firstFrame && video.videoWidth > 0) { firstFrame = true; ev('first_frame', { w: video.videoWidth, h: video.videoHeight }); } };
+function armFrames() {
+  if (video.requestVideoFrameCallback) {
+    const cb = () => { mark(); if (!firstFrame && !closed) video.requestVideoFrameCallback(cb); };
+    video.requestVideoFrameCallback(cb);
+  }
+}
+video.addEventListener('playing', mark);
+video.addEventListener('loadeddata', mark);
+video.addEventListener('resize', mark);
+
+// A control message Android built (JSON text). Queued until the channel opens; dropped once it's gone.
+window.cvSend = (text) => {
+  if (!channel) return;
+  if (channel.readyState === 'open') { try { channel.send(text); } catch (e) { err('send', e.message); } }
+  else if (channel.readyState === 'connecting') { if (pending.length >= MAX_QUEUED) pending.shift(); pending.push(text); }
+};
+
+// The current video frame as a JPEG data URL (snapshots and CallVars looking at the world).
+window.cvSnapshot = (tag) => {
+  try {
+    const w = video.videoWidth, h = video.videoHeight;
+    if (!w || !h) { B.onSnapshot(tag, ''); return; }
+    const c = document.createElement('canvas');
+    c.width = Math.min(1280, w); c.height = Math.round(c.width * h / w);
+    c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
+    B.onSnapshot(tag, c.toDataURL('image/jpeg', 0.85));
+  } catch (e) { B.onSnapshot(tag, ''); }
+};
+
+// Releases held controls when the page is hidden (the docs ask for empty arrays when focus leaves the world).
+document.addEventListener('visibilitychange', () => { if (document.hidden) ev('hidden', {}); });
+
+window.cvClose = () => {
+  closed = true;
+  try { if (channel && channel.readyState === 'open') channel.send('{"type":"stop"}'); } catch (e) {}
+  setTimeout(() => {
+    try { if (channel) channel.close(); } catch (e) {}
+    try { if (pc) pc.close(); } catch (e) {}
+    try { video.srcObject = null; } catch (e) {}
+    channel = null; pc = null; pending = [];
+  }, 250);
+};
+
+ev('page_ready', {});
+</script></body></html>
