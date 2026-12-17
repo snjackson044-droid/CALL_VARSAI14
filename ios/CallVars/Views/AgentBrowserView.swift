@@ -135,7 +135,10 @@ struct SavedLoginsView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var logins: [SavedLogin] = []
-    @State private var site = "", label = "", user = "", pass = ""
+    @State private var site = ""
+    @State private var label = ""
+    @State private var user = ""
+    @State private var pass = ""
 
     var body: some View {
         NavigationStack {
