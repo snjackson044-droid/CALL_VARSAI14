@@ -1,0 +1,103 @@
+# XcodeGen spec for the native iOS CallVars app.  Generate with:  cd ios && xcodegen generate
+# Produces CallVars.xcodeproj (not committed; regenerate it).
+name: CallVars
+options:
+  bundleIdPrefix: com.snjackson
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "15.4"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"            # Swift 5 language mode (Swift 5.9+ compiler)
+    MARKETING_VERSION: "4.4.27"     # aligned with Android versionName
+    CURRENT_PROJECT_VERSION: "1"    # iOS build number (Android versionCode 49 is separate)
+    DEVELOPMENT_TEAM: ""            # set locally or via DEVELOPMENT_TEAM env in CI/fastlane; never committed
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    DEAD_CODE_STRIPPING: YES
+targets:
+  CallVars:
+    type: application
+    platform: iOS
+    sources:
+      - path: CallVars
+        excludes:
+          - "Info.plist"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.snjackson.callvars
+        PRODUCT_NAME: CallVars
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        INFOPLIST_KEY_CFBundleDisplayName: CallVars
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: CallVars/Info.plist
+      properties:
+        CFBundleDisplayName: CallVars
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        ITSAppUsesNonExemptEncryption: false
+        NSMicrophoneUsageDescription: "CallVars listens when you talk to him on a call or say “Hey Call Vars” while the app is open."
+        NSSpeechRecognitionUsageDescription: "CallVars turns what you say into text so he can answer you."
+        NSCameraUsageDescription: "CallVars can look through the camera when you ask him what he sees, and uses it for live streaming."
+        NSPhotoLibraryUsageDescription: "Pick photos or videos to show CallVars or to share."
+        NSPhotoLibraryAddUsageDescription: "Save pictures and videos CallVars makes to your library."
+        NSLocalNetworkUsageDescription: "CallVars can talk to an AI server or devices on your own Wi-Fi (for example LM Studio or Ollama)."
+        NSBonjourServices: []
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true      # http:// only for the user's own LAN devices, like Android Net.java
+        # Google sign-in (Gmail): fill GOOGLE_IOS_CLIENT_ID with the iOS OAuth client id from Google Cloud project
+        # "callvars" and add its reversed id (com.googleusercontent.apps.XXXX) under CFBundleURLSchemes below.
+        GOOGLE_IOS_CLIENT_ID: ""
+        CFBundleURLTypes:
+          - CFBundleURLName: com.snjackson.callvars
+            CFBundleURLSchemes: [callvars]
+  CallVarsTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: CallVarsTests
+    dependencies:
+      - target: CallVars
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.snjackson.callvars.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/CallVars.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/CallVars
+        BUNDLE_LOADER: $(TEST_HOST)
+  CallVarsUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: CallVarsUITests
+    dependencies:
+      - target: CallVars
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.snjackson.callvars.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: CallVars
+schemes:
+  CallVars:
+    build:
+      targets:
+        CallVars: all
+        CallVarsTests: [test]
+        CallVarsUITests: [test]
+    test:
+      config: Debug
+      gatherCoverageData: true
+      targets:
+        - CallVarsTests
+        - CallVarsUITests
+    archive:
+      config: Release

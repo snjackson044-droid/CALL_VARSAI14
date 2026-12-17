@@ -1,0 +1,215 @@
+{
+  "versions": [
+    {
+      "version": "4.4.27",
+      "date": "2026-12-16",
+      "changes": [
+        "iOS: first native iPhone build (SwiftUI, iOS 17+), at feature parity where iOS allows: chat and voice call with the same AI providers and keys, Agent Browser with the same approval gate and step limits, Gmail via Sign in with Google (starts on snjackson045@gmail.com), Brave + Google web search, GitHub tools, Keychain storage, Realistic (Simli) face and hologram mode. See ios/docs/FEATURES.md for what iOS can't do (call audio capture, always-on wake word in the background).",
+        "Uses your 045 Google account by default: Sign in with Google in Settings > Email accounts now starts on snjackson045@gmail.com (you can still pick another account), and CallVars knows 045 is your main Google account. If your saved default email was snjackson044@gmail.com and 044 isn't signed in with Google, it moves to 045 once on update. Accounts you already linked stay as they are"
+      ]
+    },
+    {
+      "version": "4.4.26",
+      "date": "2026-12-16",
+      "changes": [
+        "Agent Browser: CallVars can now operate websites himself. Say \"go to indeed.com and apply for the warehouse job\" or \"sign in to my account and update my address\" and he opens the site in the Agent Browser, reads it, and clicks, types, picks options, scrolls and uploads files like a person, while you watch. Pause, Take over or Stop any time, or tap the page yourself. A Desktop / Mobile button switches between the desktop and mobile site",
+        "He always asks first: before he signs in, submits a form or application, pays or checks out, sends a message, email or post, commits, pushes, merges or opens a pull request on GitHub, or deletes or changes an account, you get an approval card showing what, where and the exact values (passwords as dots). Tap Approve or Deny, or just say approve or deny",
+        "Saved logins: keep a username and password per site, encrypted on this phone (Agent Browser > Logins, or Settings > Web). He fills them into that site only and never sees or says the password. For 2FA codes he asks you, and you can say the code or type it on the card. Sign-ins stick between sessions, and you can clear one site at a time",
+        "New specialists in Agent levels: the Browser operator for website tasks and the Coder for GitHub work in the browser (edit a file, commit, open a pull request). They work in the background while he keeps talking with you and tells you how it's going. Deep think plans bigger jobs and splits them, like one step to sign in and the next to fill the application. Everything stays inside CallVars; he doesn't control your other apps"
+      ]
+    },
+    {
+      "version": "4.4.25",
+      "date": "2026-12-16",
+      "changes": [
+        "A realistic face: in Settings > Face pick Realistic (Simli) and paste a Simli API key, and his own voice drives a lifelike, lip-synced video face. His voice and brain don't change. Fred, one of Simli's preset men, is the default, or paste another face ID. Simli's free tier is 50 minutes a month, and the face only connects while you talk, on the Face screen or in hologram mode",
+        "With no key, or if Simli doesn't answer in time, you see the layered face as before, with a short note saying why",
+        "Hologram mode, in Settings > Face or the Holo button on the Face screen: a pure black screen with every button and caption hidden, his face centred at full brightness, and the screen kept on, for holographic displays where black shows as clear. A Mirror switch flips him left-right. Long-press or press Back to leave it. Works with the realistic and the layered face"
+      ]
+    },
+    {
+      "version": "4.4.24",
+      "date": "2026-12-16",
+      "changes": [
+        "With both a Brave and a Google search key in Settings > Web, every web search now asks Brave and Google at the same time and combines the results, with results both found listed first. If one doesn't answer, the other is used, and DuckDuckGo if neither does",
+        "Searches can now stick to recent pages (past day, week, month or year), one website, pictures, or newest first, and use another country or language. CallVars picks these on its own, like recent pages for news"
+      ]
+    },
+    {
+      "version": "4.4.23",
+      "date": "2026-12-16",
+      "changes": [
+        "Chat email works with the accounts in Settings > Email accounts, including Gmail signed in with Google (no password)."
+      ]
+    },
+    {
+      "version": "4.4.22",
+      "date": "2026-12-14",
+      "changes": [
+        "CallVars can watch all your email inboxes (Gmail, Outlook, Yahoo, AOL and more) and reply for you."
+      ]
+    },
+    {
+      "version": "4.4.21",
+      "date": "2026-12-14",
+      "changes": [
+        "The main screen face is now the live, animated face."
+      ]
+    },
+    {
+      "version": "4.4.20",
+      "date": "2026-12-14",
+      "changes": [
+        "A new Real face",
+        "The Real look is now a Black man with short curly hair in a green t-shirt, and it's the default again after this update. It's an AI-generated face, not a real person",
+        "He moves and reacts just like before: nods, blinks, smiles, laughs, looks concerned or surprised, and shapes his mouth to what he says",
+        "The face from 4.4.19 is still there as Real 2, next to Classic, Warm and Robot in Settings > Face & reactions. Pick any of them and it stays picked",
+        "With Real or Real 2 as his picture on a stream, the “AI co-host” label always shows"
+      ]
+    },
+    {
+      "version": "4.4.19",
+      "date": "2026-12-14",
+      "changes": [
+        "A more lifelike face",
+        "The face now has a Real look, and it's the new default. It looks like a real man, but it's an AI-generated face, not a real person",
+        "He moves more: small nods, head tilts, a gentle sway, breathing, and little head movements while he talks. He blinks every few seconds",
+        "He shows how he feels: a soft smile while he listens, a bigger smile at good news, a laugh at a joke, a concerned look when something's wrong, raised eyebrows at a question or a surprise, and a glance up while he thinks",
+        "His mouth makes the shapes of what he's saying (like “ah”, “oh”, “ee”, “mm” and “f”), and his eyebrows lift on the words he stresses",
+        "The Real look shows on the Face screen, in the small face on the call screen, and as his picture in Live Studio. On a stream the “AI co-host” label always shows with it",
+        "Classic, Warm and Robot are still there in Settings > Face & reactions. The face only moves while it's on screen"
+      ]
+    },
+    {
+      "version": "4.4.18",
+      "date": "2026-12-14",
+      "changes": [
+        "A face that listens while you talk",
+        "Open it from More > Face screen. It's a drawn character (three looks: Classic, Warm, Robot), not a real person. It blinks and breathes, nods at your pauses, raises its eyebrows when your voice goes up like a question, looks away while he thinks, moves its mouth with his voice, and goes still and looks at you when you cut in",
+        "During a conversation a small face shows on the call screen, and in Live Studio you can use it as his picture on the stream",
+        "While you're still talking he may say a soft “mm-hm” or “right” in a short pause, in his own voice. Light (the default) is now and then; Normal a bit more often; or Off. Never while you're saying words, and not into a live stream",
+        "With a headset, talking over him turns him down right away and stops him. On the loudspeaker you can turn this on too",
+        "He can get a short answer ready while you're still talking, but he still waits your full “Wait after you stop talking” time before he says anything",
+        "All of it is in Settings > Face & reactions. It's a rough imitation of how people react, not human timing"
+      ]
+    },
+    {
+      "version": "4.4.17",
+      "date": "2026-12-14",
+      "changes": [
+        "CallVars understands what you mean, and has agent levels",
+        "His main brain on OpenAI is now GPT-4o, on calls, after the wake word, while you're live and when he answers your chats and email. He reads slang, half sentences, run-on sentences and words the phone misheard for what you mean, picks up tone and what you're hinting at, and only asks a short question when two meanings would lead to different actions",
+        "Agent levels: Level 1 Quick (small talk and simple facts on a small fast model), Level 2 Main (GPT-4o), Level 3 Specialists (messages, calls, email and calendar, live streaming, car and machines, lookups, code, cameras, your store, each with its own tools) and Level 4 Deep think (multi-step or high-stakes things like money, codes, addresses and passwords get a plan and a check first, so they take a little longer). Saul-will-get-back-to-you still covers money, codes, addresses and passwords",
+        "Settings > Agent levels: Auto (default) or a cap at Level 1, 2 or 3, Show the level used in History, and an option that uses the last few words said to help write down names and slang. GPT-4o costs more per answer than before; a cap keeps costs down",
+        "Everything from 4.4.16 stays: you set the 3 to 10 second wait after you stop talking, and “One sec.” only comes after it"
+      ]
+    },
+    {
+      "version": "4.4.16",
+      "date": "2026-12-14",
+      "changes": [
+        "You set how long he waits after you stop talking",
+        "Settings > Response speed > “Wait after you stop talking” now runs from 3 to 10 seconds (default 3). He waits that long on calls, after the wake word, and when someone asks him something while you're live, then starts answering quickly. A short “One sec.” only comes after that wait, never during it"
+      ]
+    },
+    {
+      "version": "4.4.15",
+      "date": "2026-12-14",
+      "changes": [
+        "CallVars answers faster",
+        "With Reply speed on Fast (the new default, in Settings under Reply speed) he starts answering within about 3 seconds after you stop talking: on calls, after the wake word, and when someone asks him something while you're live",
+        "Simple questions get a quick answer right away, he starts talking at his first phrase while the rest is still coming, and his voice plays as it's made",
+        "When he needs to look something up or use a tool, he says a quick “One sec.” in his own voice instead of going silent. He still waits for a pause and never talks over anyone",
+        "Each answer's timing (pause, writing down your words, thinking, voice) is in the diagnostics log, so a slow one shows where the time went"
+      ]
+    },
+    {
+      "version": "4.4.14",
+      "date": "2026-12-14",
+      "changes": [
+        "CallVars answers your chats",
+        "Turn on Answer my chats in Settings and CallVars replies for you in WhatsApp, Telegram, Slack, TextNow, MeetMe and Zoom chat, as the same CallVars you talk to on calls, using the recent messages for context",
+        "1:1 chats get an answer; in groups he only answers when someone says his name or replies to you. He never answers codes, bank or payment messages, and never sends money, codes, addresses or passwords",
+        "Every reply is saved in History, with Pause all there and in the notification. For calls in these apps, put the call on speaker and CallVars joins in"
+      ]
+    },
+    {
+      "version": "4.4.13",
+      "date": "2026-12-13",
+      "changes": [
+        "CallVars keeps listening and talking while you're live",
+        "On stream he hears everyone near the phone (and a speakerphone caller), keeps a running transcript of who said what, and answers out loud into the stream when someone says his name or asks him something",
+        "He chimes in now and then when he has something useful, waits for a pause, and never talks over people or answers every sentence",
+        "One microphone feeds both the stream and his ears, so nothing fights over the mic; the stream's conversation is saved to History when you end it"
+      ]
+    },
+    {
+      "version": "4.4.12",
+      "date": "2026-12-13",
+      "changes": [
+        "Keys fill in on their own, and Facebook goes live with CallVars on screen",
+        "Stream keys are found by themselves on every platform (YouTube, Facebook, Twitch, Kick, X, TikTok, Instagram): hidden keys are revealed, Copy buttons hand the key straight to CallVars, and the destination turns on",
+        "After CallVars' stream reaches Facebook, YouTube, Instagram, X or TikTok, CallVars presses Go live on that page for you (Facebook on Streaming software, never the webcam); Twitch and Kick go live on the stream alone",
+        "Go Live names any destination that is on but has no stream key, instead of going live to nothing"
+      ]
+    },
+    {
+      "version": "4.4.11",
+      "date": "2026-12-13",
+      "changes": [
+        "YouTube links with the Google account already on your phone",
+        "Link all does YouTube first with one tap, no web sign-in; the YouTube page is only a fallback",
+        "If a sign-in page keeps coming back, CallVars stops and says \"Sign-in isn't going through here\" with Skip instead of asking again"
+      ]
+    },
+    {
+      "version": "4.4.10",
+      "date": "2026-12-13",
+      "changes": [
+        "Connect opens the desktop stream key page inside CallVars, no extra apps",
+        "Link all is one continuous flow in one window: sign in once per platform, the key is found and saved, and it moves to the next platform by itself (Skip for ones you don't use)",
+        "Open-in-app and Play Store redirects are blocked on the stream key pages"
+      ]
+    },
+    {
+      "version": "4.4.9",
+      "date": "2026-12-13",
+      "changes": [
+        "I always know about my GitHub tool: I can see your repos, read files and the file tree, list commits, file issues, and commit or push several files in one commit after your yes",
+        "Clear GitHub messages: no token yet, bad token (401), no access to that repo (403) or not found (404)",
+        "I know my own version, what's new, and a capability list generated from my real tools and your settings",
+        "I know my own code (a built-in code map) and can read my source on GitHub to explain, debug and draft fixes to myself",
+        "An updatable brain file in the repo (brain/brain.json) refreshes my knowledge every minute while the app is open, without an app update",
+        "Google Play updates install in the app (immediately for urgent ones), and I tell you what's new after an upgrade",
+        "Questions about repos, email and calendar always use my tools; news, prices, scores, research and weather use live Google Search"
+      ]
+    },
+    {
+      "version": "4.4.8",
+      "date": "2026-12-13",
+      "changes": [
+        "One male voice everywhere, and I never listen while I'm speaking",
+        "Empty, garbled or echoed turns are dropped quietly instead of 'I didn't catch that'",
+        "Deeper typed answers: the strongest Gemini model, long replies, Google Search grounding with sources, Markdown in chat bubbles",
+        "Expert troubleshooting that starts from the app's own diagnostics"
+      ]
+    },
+    {
+      "version": "4.4.7",
+      "date": "2026-12-13",
+      "changes": [
+        "Connect / Link for live-stream accounts through Chrome Custom Tabs with clipboard auto-capture",
+        "Public stream ingest servers built in (server field only for Custom); linking is remembered",
+        "Go Live permission fix, visible errors, and email auto-reply status fixes"
+      ]
+    },
+    {
+      "version": "4.4.6",
+      "date": "2026-12-13",
+      "changes": [
+        "One-tap Connect for live-stream keys (in-app sign-in and auto-capture; YouTube through a Custom Tab and the clipboard)",
+        "One-tap Go Live switch"
+      ]
+    }
+  ]
+}

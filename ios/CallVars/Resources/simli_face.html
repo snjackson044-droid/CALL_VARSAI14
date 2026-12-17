@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<!-- 4.4.25 CallVars: the Realistic (Simli) face. Raw Simli Compose peer-to-peer protocol
+     (docs.simli.com/api-reference/simli-webrtc). The app makes the session token natively (the API key never
+     reaches this page), then feeds his own voice here as PCM16 16 kHz mono. Simli's returned audio is not played:
+     the app already plays his voice. -->
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
+  video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+</style>
+</head>
+<body>
+<video id="v" autoplay playsinline muted></video>
+<script>
+(function () {
+  "use strict";
+  var SIMLI_WS = "wss://api.simli.ai";
+  var CHUNK = 6000;
+  var s = null;          // {ws, pc, closed, started}
+  var video = document.getElementById("v");
+
+  function emit(type, detail) {
+    try { CVSimli.onEvent(String(type), detail == null ? "" : String(detail).slice(0, 200)); } catch (e) { }
+  }
+
+  function close() {
+    if (!s || s.closed) return;
+    s.closed = true;
+    try { s.ws.close(); } catch (e) { }
+    try { s.pc.close(); } catch (e) { }
+    try { video.srcObject = null; } catch (e) { }
+  }
+
+  function iceGathered(pc, quietMs) {
+    return new Promise(function (resolve) {
+      if (pc.iceGatheringState === "complete") return resolve();
+      var timer = setTimeout(resolve, quietMs);
+      var hard = setTimeout(resolve, 4000);
+      pc.addEventListener("icecandidate", function (evt) {
+        clearTimeout(timer);
+        if (evt.candidate) timer = setTimeout(resolve, quietMs);
+        else { clearTimeout(hard); resolve(); }
+      });
+    });
+  }
+
+  window.cvStart = async function (token, iceJson) {
+    close();
+    var ice;
+    try { ice = JSON.parse(iceJson); } catch (e) { ice = null; }
+    if (!Array.isArray(ice) || !ice.length) ice = [{urls: ["stun:stun.l.google.com:19302"]}];
+    var sess = {closed: false, started: false};
+    s = sess;
+    try {
+      var url = SIMLI_WS + "/compose/webrtc/p2p?session_token=" + encodeURIComponent(token) + "&enableSFU=true";
+      var ws = new WebSocket(url);
+      ws.binaryType = "arraybuffer";
+      sess.ws = ws;
+      var opened = new Promise(function (res, rej) {
+        ws.addEventListener("open", res, {once: true});
+        ws.addEventListener("error", function () { rej(new Error("WebSocket failed")); }, {once: true});
+      });
+      var pc = new RTCPeerConnection({iceServers: ice});
+      sess.pc = pc;
+      pc.addTransceiver("audio", {direction: "recvonly"});
+      pc.addTransceiver("video", {direction: "recvonly"});
+      pc.addEventListener("track", function (evt) {
+        if (evt.track.kind === "video") {
+          video.srcObject = evt.streams[0];
+          var p = video.play();
+          if (p && p.catch) p.catch(function () { });
+        }
+      });
+      pc.addEventListener("connectionstatechange", function () {
+        if (sess.closed) return;
+        if (pc.connectionState === "failed") { emit("error", "WebRTC connection failed"); close(); }
+      });
+      ws.addEventListener("message", async function (m) {
+        if (sess.closed) return;
+        var data = m.data;
+        if (typeof data !== "string") return;
+        if (data.charAt(0) === "{") {
+          var msg;
+          try { msg = JSON.parse(data); } catch (e) { return; }
+          try {
+            if (msg.type === "answer") await pc.setRemoteDescription(msg);
+            else if (msg.video_metadata) emit("video", msg.video_metadata.width + "x" + msg.video_metadata.height);
+          } catch (e) { emit("error", "answer: " + e); close(); }
+        } else if (data === "START") { sess.started = true; emit("start", ""); }
+        else if (data === "ACK") { }
+        else if (data === "SPEAK") emit("speak", "");
+        else if (data === "SILENT") emit("silent", "");
+        else if (data.indexOf("ENDFRAME:") === 0) { }
+        else if (data.indexOf("CLOSING REASON: ") === 0) sess.reason = data.slice(16);
+        else if (data === "STOP") { emit("stop", sess.reason || ""); close(); }
+        else if (/^(ERROR|RATE LIMIT|STOP REASON|CLIENT NOT CONNECTED)/.test(data)) { emit("error", data); close(); }
+        else emit("notice", data);
+      });
+      ws.addEventListener("close", function () { if (!sess.closed) { emit("stop", sess.reason || "closed"); close(); } });
+      await pc.setLocalDescription(await pc.createOffer());
+      await iceGathered(pc, 250);
+      await opened;
+      if (sess.closed) return;
+      ws.send(JSON.stringify({type: pc.localDescription.type, sdp: pc.localDescription.sdp}));
+    } catch (e) {
+      emit("error", String(e && e.message ? e.message : e));
+      close();
+    }
+  };
+
+  // base64 PCM16 16 kHz mono from the app (his own voice as it plays)
+  window.cvAudio = function (b64) {
+    if (!s || s.closed || !s.started || s.ws.readyState !== 1) return;
+    var bin = atob(b64);
+    var u = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    for (var j = 0; j < u.length; j += CHUNK) s.ws.send(u.subarray(j, Math.min(u.length, j + CHUNK)));
+  };
+
+  // drop audio he hasn't said yet (he was interrupted)
+  window.cvSkip = function () { if (s && !s.closed && s.started && s.ws.readyState === 1) s.ws.send("SKIP"); };
+  // a short text control (BG_<uuid>)
+  window.cvText = function (t) { if (s && !s.closed && s.started && s.ws.readyState === 1) s.ws.send(String(t)); };
+  window.cvFit = function (fit) { video.style.objectFit = fit; };
+  window.cvStop = function () { close(); };
+
+  video.addEventListener("playing", function () { emit("playing", ""); });
+  emit("ready", "");
+})();
+</script>
+</body>
+</html>
