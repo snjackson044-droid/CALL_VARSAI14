@@ -1,5 +1,12 @@
 {
   "versions": [
+    {"version": "4.4.28", "date": "2026-12-16", "changes": [
+      "World mode: CallVars can step inside an interactive AI-generated world. Open it from the \u22ef menu (World mode), Settings > World, or say \"open world mode\". Describe a world or pick a picture as its first frame, choose first or third person, and tap Create world",
+      "Every control works: hold the arrow pad to walk, drag on the picture to look around, type a change (\"make it night\", \"add a red ball\", \"make it rain\"), turn on Path and drag an object to where it should go, Reset, Snapshot (saved to the workspace and Pictures/CallVars) and Exit",
+      "He's in there with you: tell him \"walk forward\", \"turn left\", \"make it rain\" or \"what do you see?\" and he moves, changes the world and looks at it himself (a vision model reads the current frame), through the same tools and approval rules as everything else",
+      "Preview works now: an offline world drawn on your phone, free, so you can try every button today",
+      "Ready for ByteDance's Seed-World 1.0 (Doubao world model on Volcano Engine Ark). It's invite-only: once your account manager gives you access, paste the Ark API key in Settings > World (stored encrypted) and Auto switches to it. Until then, picking Seed-World shows \"Waiting for Seed-World access\" with the buttons visible but off and the reason under them. Seed-World bills each world and each session (up to 60 seconds), so he asks before building or resetting one, and posts the session's recording link when it's ready"
+    ]},
     {"version": "4.4.27", "date": "2026-12-16", "changes": [
       "Uses your 045 Google account by default: Sign in with Google in Settings > Email accounts now starts on snjackson045@gmail.com (you can still pick another account), and CallVars knows 045 is your main Google account. If your saved default email was snjackson044@gmail.com and 044 isn't signed in with Google, it moves to 045 once on update. Accounts you already linked stay as they are"
     ]},

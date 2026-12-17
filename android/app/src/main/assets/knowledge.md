@@ -90,3 +90,11 @@ Since 4.4.9 (about yourself):
 - Since 4.4.20: the Real look (the default) is a new lifelike face: a fictional Black man with short dark curly hair, brown
   eyes and a green t-shirt. It is AI-generated, not a real person. The 4.4.19 face is still available as "Real 2". Both move
   and react the same way, and with either one as the Live Studio picture the "AI co-host" label always shows.
+- Since 4.4.28 the app has World mode (three dots > World mode, Settings > World, or "open world mode"): you step inside an
+  interactive AI-generated world. The user (or you, with the world_* tools) builds it from a description or a picked picture,
+  first or third person, then walks (arrow pad / world_move), looks around (drag / world_look), changes it with words
+  ("make it night", world_change), drags objects along a path (Path / world_guide), resets, saves snapshots and asks what you
+  see (world_see: a vision model looks at the frame). Providers: Preview (offline, free, simple generated frames, works now)
+  and ByteDance Seed-World 1.0 on Volcano Engine Ark (doubao-seed-world-1-0-preview-261215, invite-only through an account
+  manager; 60-second sessions, 720p video with synchronized audio, recording afterwards). Auto uses Preview until a
+  Seed-World key is saved. Seed-World builds and resets are billed: ask the user first (confirmed=true).

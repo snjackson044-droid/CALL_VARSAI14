@@ -111,6 +111,8 @@ final class Features {
     final LiveStudio liveStudio;
     /** 4.4: Conversation tracker ("sit in": transcript, notes, sourced fact-checks). */
     final ConversationTracker tracker;
+    /** 4.4.28: World mode (CallVars inside an interactive AI-generated world: Preview offline, Seed-World 1.0). */
+    final WorldHub world;
 
     Features(Activity a, Host host) {
         this.a = a;
@@ -143,6 +145,7 @@ final class Features {
         links = new LinkReader(a, host, web.web);
         liveStudio = new LiveStudio(a, host, screen, web::openBrowser);
         tracker = new ConversationTracker(a, host, web.web);
+        world = new WorldHub(a, host);
         guide = new VoiceGuide(a, prefs, new VoiceGuide.Actions() {
             @Override public void openSettings() { host.openSettings(); }
             @Override public void openPermissions() { PermissionCenter.review(a); }
@@ -190,6 +193,7 @@ final class Features {
                 (tracker.running() ? "\uD83D\uDCDD Conversation tracker (listening)" : "\uD83D\uDCDD Conversation tracker (sit in)"),
                 "\u2691 Report AI output or a problem",
                 "\uD83D\uDE42 Face screen (animated face)",
+                "\uD83C\uDF0D World mode (step inside an AI world)",
                 "Help (spoken)",
         };
         new AlertDialog.Builder(a).setTitle("More").setItems(items, (d, w) -> {
@@ -227,6 +231,7 @@ final class Features {
                 case 23: new AlertDialog.Builder(a).setTitle("Report").setItems(new String[]{"Report his last reply", "Report a problem with the app", "My reports"},
                         (d2, w2) -> { if (w2 == 0) host.reportLastReply(); else if (w2 == 1) AiReport.problem(a); else AiReport.showLog(a); }).show(); break;
                 case 24: FaceScreen.openCurrent(); break;   // 4.4.18
+                case 25: world.open(); break;               // 4.4.28
                 default: guide.speakHelp(VoiceGuide.HELP_OVERVIEW);
             }
         }).show();
@@ -237,6 +242,7 @@ final class Features {
     Runnable settingsSection(LinearLayout form) {
         Runnable saveListening = listening.settingsSection(form);
         Runnable saveWeb = web.settingsSection(form);
+        Runnable saveWorld = world.settingsSection(form);   // 4.4.28: Settings > World
         Ui.header(form, "Live Studio and conversation tracker (4.4)");
         Ui.note(form, "Live Studio streams you and him (or him alone) to TikTok, Instagram, Facebook, X, YouTube, Twitch, Kick or any RTMP "
                 + "server with your stream keys, takes viewers' questions, and records to the phone. The conversation tracker sits in on a "
@@ -289,6 +295,7 @@ final class Features {
         return () -> {
             saveListening.run();
             saveWeb.run();
+            saveWorld.run();
             SecureStore.get(a).edit().putString("replicate_token", token.getText().toString().trim()).apply();
             prefs.edit().putString("replicate_music_model", music.getText().toString().trim())
                     .putString("replicate_video_model", video.getText().toString().trim()).apply();
@@ -305,10 +312,12 @@ final class Features {
                 || glasses.onResult(request, result, data)
                 || liveStudio.onResult(request, result, data)   // 4.4.11: Google's account sheet for YouTube linking
                 || web.agentResult(request, result, data)       // 4.4.26: the Agent Browser's file picker
+                || world.onResult(request, result, data)         // 4.4.28: World mode's first-frame picture
                 || request == Updater.REQUEST;
     }
 
     void onDestroy() {
+        world.release();
         liveStudio.release();
         tracker.release();
         web.release();
@@ -337,7 +346,7 @@ final class Features {
                 props("topic", str("Feature, like screen sharing, game coach, hazard, VR, TV, bluetooth, backup, remote, music, apps, updates, permissions, cameras, wyze, ring; empty for an overview")),
                 (String[]) null));
         t.put(fn("start_mode", "Start or stop a mode for the user: screen_share, game_coach, watch_surroundings, vr, tv. The phone shows its own consent screens.",
-                props("mode", str("screen_share, game_coach, watch_surroundings, vr, tv, cameras (the Cameras page), wyze (the Wyze page), glasses (the Smart glasses page), store (the store agent), app_links, history, studio, social (Social videos: post to TikTok/Instagram/Facebook/X, save videos), fixit, machines, offline, browser (the in-app web browser), agent_browser (the Agent Browser he operates; stop ends its task), investigate (Investigate case files), live_studio (Live Studio livestreaming; stop asks the user to confirm ending) or tracker (Conversation tracker; shows a consent reminder)"), "stop", bool("True to stop it")), "mode"));
+                props("mode", str("screen_share, game_coach, watch_surroundings, vr, tv, cameras (the Cameras page), wyze (the Wyze page), glasses (the Smart glasses page), store (the store agent), app_links, history, studio, social (Social videos: post to TikTok/Instagram/Facebook/X, save videos), fixit, machines, offline, browser (the in-app web browser), agent_browser (the Agent Browser he operates; stop ends its task), investigate (Investigate case files), world (World mode screen; stop leaves the world), live_studio (Live Studio livestreaming; stop asks the user to confirm ending) or tracker (Conversation tracker; shows a consent reminder)"), "stop", bool("True to stop it")), "mode"));
         t.put(fn("look_at_screen", "Look at the user's shared phone screen right now (only while they share it) and answer a question about it.",
                 props("question", str("What to look for")), (String[]) null));
         t.put(fn("list_remote_machines", "The user's own machines you can reach over SSH (names and addresses).", props(), (String[]) null));
@@ -380,6 +389,7 @@ final class Features {
         fixIt.schema(t);
         machines.schema(t);
         offline.schema(t);
+        world.schema(t);   // 4.4.28: world_open / _create / _move / _look / _change / _guide / _see / _control
         // 4.4.3: only offered when the user configured their own repo in Settings (no default repo).
         if (SelfChange.configured(a)) t.put(fn("propose_self_change", "Propose a change to your own source code (repo " + SelfChange.repo(a) + ", the user's own) as a new branch and a DRAFT pull "
                         + "request. Only when the user asks you to improve yourself. Describe the change and get a yes in the call, then call with "
@@ -412,7 +422,8 @@ final class Features {
             case "play_store_page": return apps.playStore(a.getString("name"), a.optBoolean("confirmed", false));
             case "propose_self_change": return selfChange.propose(a);
             default: {
-                String r = web.run(name, a);
+                String r = world.run(name, a);   // 4.4.28
+                if (r == null) r = web.run(name, a);
                 if (r == null) r = liveStudio.run(name, a);
                 if (r == null) r = tracker.run(name, a);
                 if (r == null) r = fixIt.run(name, a);
@@ -464,6 +475,7 @@ final class Features {
                 case "browser": if (!stop) web.browser.open(null); break;
                 case "agent_browser": if (stop) web.agent.control("stop"); else web.agent.screen.show(null); break;
                 case "investigate": if (!stop) web.investigate.page(); break;
+                case "world": case "world_mode": if (stop) { world.exitWorld("CallVars"); world.screen.close(); } else world.open(); break;
                 case "live_studio": case "studio_live": case "livestream": if (stop) liveStudio.confirmStop(); else liveStudio.page(); break;
                 case "tracker": case "conversation_tracker": case "sit_in": if (stop) tracker.stop(); else tracker.start(); break;
                 default: break;
@@ -479,6 +491,8 @@ final class Features {
             a.runOnUiThread(cameras.wyze::page);
             return "Here are your Wyze cameras.";
         }
+        String wd = world.intercept(heard);   // 4.4.28: "open world mode"; while in the world: walk / turn / make it night
+        if (wd != null) return wd;
         String ab = web.agent.intercept(heard);   // 4.4.26: approve / deny, a spoken 2FA code, pause / stop the website task
         if (ab != null) return ab;
         String ls = liveStudio.intercept(heard);   // 4.4: studio commands first while it's open or live
@@ -530,6 +544,7 @@ final class Features {
         sb.append(fixIt.promptNote());
         sb.append(machines.promptNote());
         sb.append(offline.promptNote());
+        sb.append(world.promptNote());   // 4.4.28
         if (hazard.running()) sb.append(" Watch my surroundings is on: hazard warnings are spoken automatically.");
         if (coach.running()) sb.append(" Game coach is on: you give tips automatically, and you can still hear the user while their game is in front; keep chat short.");
         return sb.toString();

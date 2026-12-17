@@ -1,0 +1,141 @@
+<!doctype html>
+<!-- 4.4.28 World mode: hosts the Seed-World Web SDK (@volcengine/seed-world) for SeedWorldProvider. Android passes only the
+     short-lived ClientConnection (session_id, connection_config, connection_token) and the SDK URL; the long-lived Ark API
+     key never reaches this page. Everything Android asks for goes through window.cv* functions; results come back through
+     the CallVarsWorld bridge. -->
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#worldView{position:fixed;inset:0}
+#worldView video,#worldView canvas{width:100%;height:100%;object-fit:contain}</style></head>
+<body><div id="worldView"></div>
+<script type="module">
+const B = window.CallVarsWorld;
+let session = null, closedSent = false;
+const view = document.getElementById('worldView');
+function ev(type, obj) { try { B.onEvent(type, JSON.stringify(obj || {})); } catch (e) {} }
+function err(code, message) { ev('error', { code: String(code || 'error'), message: String(message || '') }); }
+function media() { return view.querySelector('video') || view.querySelector('canvas'); }
+function center() { const r = (media() || view).getBoundingClientRect(); return r; }
+function ready() { return session && session.state === 'ready'; }
+
+window.cvStart = async (connJson, sdkUrl) => {
+  try {
+    const mod = await import(sdkUrl);
+    const SeedWorld = mod.SeedWorld || (mod.default && mod.default.SeedWorld) || mod.default;
+    if (!SeedWorld || !SeedWorld.createSession) { err('sdk', 'The Seed-World SDK at that URL did not load'); return; }
+    if (SeedWorld.isSupported && !SeedWorld.isSupported()) {
+      err('unsupported', 'This phone\'s WebView is missing WebTransport or VideoDecoder (Seed-World needs a Chrome 97+ engine). Update Android System WebView.');
+      return;
+    }
+    session = SeedWorld.createSession(JSON.parse(connJson));
+    session.attachVideo(view);
+    const names = ['state_changed', 'first_frame_rendered', 'output_chunk.done', 'suggestions.created', 'session.closed',
+                   'playback_blocked', 'input_settled', 'error'];
+    for (const n of names) session.on(n, (e) => {
+      if (n === 'error') { err(e && e.code, e && e.message); return; }
+      if (n === 'session.closed') closedSent = true;
+      if (n === 'playback_blocked') { session.play().catch(() => {}); }
+      let o = {};
+      try { o = JSON.parse(JSON.stringify(e || {})); } catch (x) {}
+      if (n === 'state_changed') o.state = session.state;
+      ev(n, o);
+    });
+    await session.connect();
+    try { session.setViewEnabled(true); } catch (x) {}
+    ev('connected', { state: session.state });
+  } catch (e) {
+    err('connect', (e && e.message) || String(e));
+  }
+};
+
+// Hold a WASD key for ms milliseconds.
+window.cvMove = (key, ms) => {
+  if (!ready()) { err('not_ready', 'The world is not ready yet'); return; }
+  const code = 'Key' + key.toUpperCase();
+  try {
+    session.sendAction(new KeyboardEvent('keydown', { key, code, bubbles: true }));
+    setTimeout(() => { try { session.sendAction(new KeyboardEvent('keyup', { key, code, bubbles: true })); } catch (e) {} }, ms);
+  } catch (e) { err('move', e.message); }
+};
+
+// Press or release a WASD key while the on-screen pad is held.
+window.cvKey = (key, down) => {
+  if (!ready()) return;
+  const code = 'Key' + key.toUpperCase();
+  try { session.sendAction(new KeyboardEvent(down ? 'keydown' : 'keyup', { key, code, bubbles: true })); } catch (e) { err('move', e.message); }
+};
+
+// A list of normalized view deltas, one per frame.
+window.cvLook = (dxs, dys) => {
+  if (!ready()) { err('not_ready', 'The world is not ready yet'); return; }
+  const n = Math.max(dxs.length, dys.length);
+  let i = 0;
+  const step = () => {
+    if (i >= n || !ready()) return;
+    try { session.sendViewDelta(dxs[i] || 0, dys[i] || 0); } catch (e) { err('look', e.message); return; }
+    i++; requestAnimationFrame(step);
+  };
+  step();
+};
+
+// Drag path: points 0..1 over the video, sent as a left-button mouse drag.
+window.cvGuide = (pts) => {
+  if (!ready()) { err('not_ready', 'The world is not ready yet'); return; }
+  if (!pts || !pts.length) return;
+  const r = center();
+  const at = (p) => ({ clientX: r.left + p[0] * r.width, clientY: r.top + p[1] * r.height, pointerType: 'mouse',
+                       isPrimary: true, pointerId: 1, bubbles: true });
+  let prev = at(pts[0]);
+  try { session.sendAction(new PointerEvent('pointerdown', Object.assign({ button: 0, buttons: 1 }, prev))); } catch (e) { err('guide', e.message); return; }
+  let i = 1;
+  const step = () => {
+    try {
+      if (i < pts.length) {
+        const cur = at(pts[i]);
+        session.sendAction(new PointerEvent('pointermove', Object.assign({ button: -1, buttons: 1,
+          movementX: cur.clientX - prev.clientX, movementY: cur.clientY - prev.clientY }, cur)));
+        prev = cur; i++; setTimeout(step, 33);
+      } else {
+        session.sendAction(new PointerEvent('pointerup', Object.assign({ button: 0, buttons: 0 }, prev)));
+        ev('guided', { points: pts.length });
+      }
+    } catch (e) { err('guide', e.message); }
+  };
+  setTimeout(step, 33);
+};
+
+window.cvSend = async (text) => {
+  if (!ready()) { err('not_ready', 'The world is not ready yet'); return; }
+  try { const id = await session.sendContent({ content: [{ type: 'text', text }] }); ev('sent', { event_id: id || '' }); }
+  catch (e) { err('send', e.message); }
+};
+
+window.cvSuggest = async (id) => {
+  if (!ready()) { err('not_ready', 'The world is not ready yet'); return; }
+  try { await session.sendSuggestion({ suggestion_id: id }); ev('sent', { suggestion_id: id }); } catch (e) { err('suggest', e.message); }
+};
+
+window.cvViewEnabled = (on) => { try { if (session) session.setViewEnabled(!!on); } catch (e) {} };
+
+// The current video frame as a JPEG data URL (for snapshots and for CallVars to look at).
+window.cvSnapshot = (tag) => {
+  try {
+    const m = media();
+    if (!m) { B.onSnapshot(tag, ''); return; }
+    const w = m.videoWidth || m.width || 1280, h = m.videoHeight || m.height || 720;
+    const c = document.createElement('canvas');
+    c.width = Math.min(1280, w); c.height = Math.round(c.width * h / w);
+    c.getContext('2d').drawImage(m, 0, 0, c.width, c.height);
+    B.onSnapshot(tag, c.toDataURL('image/jpeg', 0.85));
+  } catch (e) { B.onSnapshot(tag, ''); }
+};
+
+window.cvClose = async () => {
+  if (!session) return;
+  try { if (session.state === 'ready') await session.close(); } catch (e) {}
+  try { await session.dispose(); } catch (e) {}
+  if (!closedSent) ev('session.closed', { finish_reason: 'user_stopped' });
+  session = null;
+};
+
+ev('page_ready', {});
+</script></body></html>

@@ -164,6 +164,10 @@ final class AgentLevels {
                     "browser_task,saved_logins,open_page,read_page," + BROWSER_RELAY_TOOLS},
             {BrowserIntent.CODER, "(?i)\\b(coder specialist|github web editor)\\b",
                     "browser_task,saved_logins,github,self_code,read_file,list_files,show_code," + BROWSER_RELAY_TOOLS},
+            // 4.4.28: World mode. Always: the explicit names. While a world is open (WorldCommands.active), domainOf() also
+            // sends movement / looking / scene words here (WORLD_ACTIVE).
+            {"world", "(?i)\\b(world mode|virtual world|ai world|seed-?world|world screen|in (the|this|your|our|that) world)\\b",
+                    "world_,start_mode," + BROWSER_RELAY_TOOLS},
             {"messages", "(?i)\\b(text|texts|texting|message|messages|msg|dm|dms|chat|chats|whats ?app|telegram|slack|textnow|meetme|"
                     + "zoom chat|reply to|send (it|this|that) to|share (it|this|that))\\b",
                     "send_to_app,open_app,list_apps,share_link,tell_app,store_messages,store_reply"},
@@ -216,9 +220,15 @@ final class AgentLevels {
             + "and (him|her|them|that|this|it)|what about (him|her|them|that|this|it|tomorrow|today)|and (tomorrow|today|tonight)|"
             + "try again|one more)\\b");
 
+    /** 4.4.28: while a world is open, these words are about the world (walk, turn, look, what do you see, make it night). */
+    static final Pattern WORLD_ACTIVE = Pattern.compile("(?i)\\b(walk|move|step|go|run|turn|look|spin|tilt|what do you see|"
+            + "what can you see|describe (it|this|the scene|what you see)|where are (you|we)|make it|add (a|an|some)|remove the|"
+            + "put (a|an)|drag|guide|first person|third person|snapshot|reset|leave|exit)\\b");
+
     /** The specialist domain the words point at, or "". */
     static String domainOf(String text) {
         if (text == null || text.trim().isEmpty()) return "";
+        if (WorldCommands.active && WORLD_ACTIVE.matcher(text).find()) return "world";   // 4.4.28
         String web = BrowserIntent.domain(text);   // 4.4.26: "go to X and do Y" is the Browser operator (GitHub web: Coder)
         if (!web.isEmpty()) return web;
         for (String[] d : DOMAINS) if (Pattern.compile(d[1]).matcher(text).find()) return d[0];
@@ -273,10 +283,10 @@ final class AgentLevels {
             + "a greeting or a simple well-known fact (short answer, no tools). 2 = normal conversation, opinions, explanations, "
             + "or anything whose meaning needs careful reading (slang, fragments, misheard words), no tools. 3 = needs a tool or "
             + "an action: messages/chats, calls/audio, email/calendar, live streaming/video, car/machines, web lookups/weather/news, "
-            + "code/GitHub/files, camera/pictures, the online store, doing something on a website (browser) or GitHub in the browser "
+            + "code/GitHub/files, camera/pictures, the online store, the virtual world (world mode: moving, looking, changing it), doing something on a website (browser) or GitHub in the browser "
             + "(coder). 4 = multi-step, genuinely ambiguous with different actions, "
             + "or high-stakes (money, payments, codes, passwords, addresses, legal, medical). Domains: messages, calls, email, "
-            + "live, car, lookup, code, vision, store, browser, coder, or \"\". Reply with ONLY JSON {\"level\":1-4,\"domain\":\"...\"}.";
+            + "live, car, lookup, code, vision, store, world, browser, coder, or \"\". Reply with ONLY JSON {\"level\":1-4,\"domain\":\"...\"}.";
 
     /**
      * Rule hints, then (only when the rules aren't sure, on api.openai.com) the tiny router model with a short time limit.

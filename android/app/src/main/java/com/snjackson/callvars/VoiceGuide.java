@@ -45,13 +45,23 @@ final class VoiceGuide {
 
     static final String HELP_OVERVIEW = "Here's what I can do. Tap Call and just talk. Ask me to write code, check the weather, read "
             + "your calendar or email, use GitHub, draw pictures, or look through the camera. The three dots menu has: share my "
-            + "screen, game coach, watch my surroundings, VR mode, show me on a TV or Chromecast, Bluetooth, security cameras, Wyze cameras, smart glasses, response speed, history and ideas, Creative Studio, my store agent, app links, Fix-It, machines, offline mode, the web browser, Investigate, Live Studio, the conversation tracker, and help. I can also search the web, send you links in the chat, and do things on websites for you in the Agent Browser, asking you before anything gets submitted. In "
+            + "screen, game coach, watch my surroundings, VR mode, show me on a TV or Chromecast, Bluetooth, security cameras, Wyze cameras, smart glasses, response speed, history and ideas, Creative Studio, my store agent, app links, Fix-It, machines, offline mode, the web browser, Investigate, Live Studio, the conversation tracker, World mode, and help. I can also search the web, send you links in the chat, and do things on websites for you in the Agent Browser, asking you before anything gets submitted. In "
             + "Settings you'll find permissions, check for updates, backup and import, remote machines, AI video and music, Mic test and "
             + "Copy diagnostics for when I'm not hearing you, and Keys, where you back up, restore or import all your keys with one PIN. "
             + "Ask me for help with any one of those and I'll explain it.";
 
     static String help(String topic) {
         String t = topic == null ? "" : topic.toLowerCase(Locale.ROOT);
+        // 4.4.28: World mode.
+        if (t.contains("world") || t.contains("seed"))
+            return "World mode: three dots, World mode, or just say open world mode. Describe a world, or pick a picture as its "
+                    + "first frame, choose first or third person, and tap Create world. Hold the arrow pad to walk, drag on the picture "
+                    + "to look around, type a change like make it night or add a red ball, or turn on Path and drag an object to where it "
+                    + "should go. Reset goes back to the start, Snapshot saves the picture, and What do you see has me look and tell you. "
+                    + "I can do all of it myself too: tell me walk forward, turn left, make it rain, or what do you see. Right now the "
+                    + "Preview world runs on this phone for free. ByteDance's Seed-World is invite-only: once you have access, paste the "
+                    + "Ark API key in Settings, World, and it switches on. Seed-World bills each world and each session of up to a "
+                    + "minute, so I ask before building one.";
         // 4.4.26: the Agent Browser.
         if (t.contains("agent browser") || t.contains("browser operator") || t.contains("website task") || t.contains("saved login")
                 || t.contains("operate") || t.contains("approval") || t.contains("coder") || (t.contains("browser") && t.contains("agent")))
